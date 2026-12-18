@@ -1,0 +1,996 @@
+import { ChatPhoto, PhotoPreview, preparePhoto } from "./ChatPhoto";
+import React, { useState, useEffect, useRef } from "react";
+import {
+  ImagePlus,
+  ArrowLeft,
+  ChevronRight,
+  MessageCircle,
+  Send,
+  MapPin,
+  Sparkles,
+  Languages,
+  ReceiptText,
+  Plus,
+  Trash2,
+  Printer,
+  Check,
+  Clock,
+  Store,
+  X,
+  ChevronDown,
+  ClipboardList,
+} from "lucide-react";
+import "./messages.css";
+import { AIIcon, ChatWithAI } from "./AIChat";
+import { phrases, starterTranslation } from "./phrases";
+
+const money = (paise) =>
+  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(
+    paise / 100,
+  );
+const date = (iso) =>
+  new Date(iso).toLocaleString([], {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+const same = (a, b) => a.shop === b.shop && a.driver === b.driver;
+const stateOf = (events) => {
+  const last = events.findLast((m) => m.kind === "status");
+  return last?.body === "Resolved" && events.at(-1) !== last
+    ? "Open"
+    : last?.body || "Open";
+};
+const isLocation = (text) =>
+  /^My location: https:\/\/www\.google\.com\/maps\?q=-?[\d.]+,-?[\d.]+$/.test(
+    text,
+  );
+const languages = [
+  "English",
+  "Hindi",
+  "Kannada",
+  "Tamil",
+  "Telugu",
+  "Malayalam",
+  "Marathi",
+  "Bengali",
+  "Gujarati",
+  "Punjabi",
+  "Urdu",
+  "Arabic",
+  "French",
+  "Spanish",
+  "German",
+  "Japanese",
+  "Chinese",
+];
+
+export function Tickets({ user, api, reporter, onChange }) {
+  const endpoint = reporter ? "tickets?reporter=" + reporter : "tickets";
+  const [rows, load] = useState([]),
+    [error, fail] = useState(""),
+    [busy, wait] = useState(false);
+  const admin = user.role === "admin";
+  useEffect(() => {
+    api(endpoint)
+      .then(load)
+      .catch((e) => fail(e.message));
+  }, []);
+  async function save(e, id) {
+    e.preventDefault();
+    if (busy) return;
+    const form = e.currentTarget;
+    wait(true);
+    fail("");
+    try {
+      await api("tickets", { id, ...Object.fromEntries(new FormData(form)) });
+      load(await api(endpoint));
+      if (onChange) await onChange();
+      if (!id) form.reset();
+    } catch (e) {
+      fail(e.message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <>
+      {!admin && (
+        <form onSubmit={(e) => save(e)}>
+          <label>
+            What went wrong?
+            <textarea
+              name="issue"
+              required
+              maxLength="1500"
+              placeholder="Describe the issue for the admin. Include a shop name if relevant."
+            />
+          </label>
+          <small>
+            Only your report is shared with support. Keep private details out of
+            it.
+          </small>
+          <button className="primary" disabled={busy}>
+            Submit ticket
+          </button>
+        </form>
+      )}
+      {error && <p className="error">{error}</p>}
+      <b>
+        {reporter ? "Support tickets" : admin ? "All reports" : "Your tickets"}{" "}
+        · {rows.length}
+      </b>
+      {rows.map((t) => (
+        <section key={t.id} className="panel">
+          <div className="row">
+            <b>
+              #{t.id} ·{" "}
+              {admin && !reporter
+                ? t.name + " (" + t.role + ")"
+                : date(t.created)}
+            </b>
+            <span className="state">{t.status}</span>
+          </div>
+          <p>{t.issue}</p>
+          {admin ? (
+            <form onSubmit={(e) => save(e, t.id)}>
+              <textarea
+                aria-label="Reply"
+                name="reply"
+                maxLength="1500"
+                defaultValue={t.reply || ""}
+                placeholder="Reply to this report"
+              />
+              <div className="row">
+                <select name="status" defaultValue={t.status}>
+                  {["Open", "In review", "Resolved"].map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+                <button disabled={busy}>Update</button>
+              </div>
+            </form>
+          ) : (
+            t.reply && <p>Support · {t.reply}</p>
+          )}
+        </section>
+      ))}
+    </>
+  );
+}
+
+function Receipt({ m, print }) {
+  const d = m.details;
+  return (
+    <section className="paper">
+      <div className="row">
+        <b>
+          {m.kind === "invoice" ? "Invoice" : "Estimate"} #{m.id}
+        </b>
+        <small>{new Date(m.created).toLocaleDateString()}</small>
+      </div>
+      <strong>{d.business}</strong>
+      <small>
+        {d.address} {d.phone}
+      </small>
+      <p>For {d.customer}</p>
+      {d.items.map((item, i) => (
+        <div key={i} className="row">
+          <span>{item.label}</span>
+          <span>{money(item.paise)}</span>
+        </div>
+      ))}
+      <div className="row">
+        <b>Total</b>
+        <b>{money(d.total)}</b>
+      </div>
+      {print && (
+        <button onClick={() => print(m)}>
+          <Printer />
+          Print / Save PDF
+        </button>
+      )}
+    </section>
+  );
+}
+
+function Bill({ initial, kind, send, close, busy }) {
+  const [items, update] = useState(
+    initial?.map((i) => ({ label: i.label, amount: i.paise / 100 })) || [
+      { label: "", amount: "" },
+    ],
+  );
+  const name = kind === "invoice" ? "invoice" : "estimate";
+  function set(i, fields) {
+    update(items.map((it, j) => (j === i ? { ...it, ...fields } : it)));
+  }
+  const lines = items.map((i) => ({
+    label: i.label,
+    paise: Math.round(Number(i.amount) * 100),
+  }));
+  return (
+    <form
+      className="bill"
+      onSubmit={(e) => {
+        e.preventDefault();
+        send({ kind, items: lines });
+      }}
+    >
+      <div className="row">
+        <b>New {name}</b>
+        <button
+          className="plain"
+          type="button"
+          onClick={close}
+          aria-label="Cancel document"
+        >
+          <X />
+        </button>
+      </div>
+      {items.map((it, i) => (
+        <div key={i} className="row">
+          <input
+            required
+            aria-label="Description"
+            placeholder="Part or labour"
+            maxLength="90"
+            value={it.label}
+            onChange={(e) => set(i, { label: e.target.value })}
+          />
+          <input
+            type="number"
+            aria-label="Amount"
+            placeholder="₹"
+            required
+            min=".01"
+            max="1000000"
+            step=".01"
+            value={it.amount}
+            onChange={(e) => set(i, { amount: e.target.value })}
+          />
+          <button
+            className="plain"
+            disabled={items.length === 1}
+            type="button"
+            aria-label="Remove item"
+            onClick={() => update(items.filter((_, j) => j !== i))}
+          >
+            <Trash2 />
+          </button>
+        </div>
+      ))}
+      <div className="row">
+        <button
+          type="button"
+          disabled={items.length >= 12}
+          onClick={() => update([...items, { label: "", amount: "" }])}
+        >
+          <Plus />
+          Add item
+        </button>
+        <b>{money(lines.reduce((n, i) => n + i.paise, 0))}</b>
+      </div>
+      <small>
+        Review before sending. This document stays in the conversation.
+      </small>
+      <button className="primary" disabled={busy}>
+        Send {name}
+      </button>
+    </form>
+  );
+}
+
+function useChatLanguage(events, user, ai, api) {
+  const key = "roadfix-read-" + user.id;
+  const [lang, setLang] = useState(() => localStorage.getItem(key) || "");
+  const [cache, store] = useState({});
+  const [failure, failed] = useState("");
+  const [originals, reveal] = useState({});
+  const translated = {};
+  const missing = [];
+  if (lang) {
+    for (const m of events) {
+      if (
+        !["text", "photo"].includes(m.kind) ||
+        !m.body ||
+        isLocation(m.body) ||
+        m.details
+      )
+        continue;
+      const text = starterTranslation(m.body, lang) || cache[lang]?.[m.id];
+      if (!text) missing.push([m.id, m.body]);
+      else if (text !== m.body) translated[m.id] = text;
+    }
+  }
+  // Polling replaces the events array. Stabilize the current batch until it finishes.
+  const inFlight = useRef(null);
+  const next = [];
+  let size = 0;
+  for (let i = missing.length - 1; i >= 0 && next.length < 20; i--) {
+    size += missing[i][1].length;
+    if (size > 3500) break;
+    next.unshift(missing[i]);
+  }
+  const batch = ai && next.length && !failure ? JSON.stringify(next) : "";
+  useEffect(() => {
+    if (!batch || inFlight.current) return;
+    const current = JSON.parse(batch);
+    const ticket = {};
+    inFlight.current = ticket;
+    api("ai", {
+      task: "translate",
+      language: lang,
+      texts: current.map(([, body]) => body),
+    })
+      .then(({ translations }) => {
+        if (inFlight.current !== ticket) return;
+        inFlight.current = null;
+        const values = Object.fromEntries(
+          current.map(([id], i) => [id, translations[i]]),
+        );
+        store((prev) => ({ ...prev, [lang]: { ...prev[lang], ...values } }));
+      })
+      .catch((e) => {
+        if (inFlight.current !== ticket) return;
+        inFlight.current = null;
+        failed(e.message);
+      });
+  }, [batch, lang, api, cache]);
+  function choose(value) {
+    inFlight.current = null;
+    setLang(value);
+    failed("");
+    reveal({});
+    localStorage.setItem(key, value);
+  }
+  return {
+    lang,
+    choose,
+    translated,
+    originals,
+    reveal,
+    failure,
+    retry: () => failed(""),
+    pending: missing.length,
+  };
+}
+
+function ReadLanguage({ reading, ai }) {
+  const { lang, choose, pending, failure, retry } = reading;
+  const [custom, edit] = useState(false);
+  const options = ai ? languages : Object.keys(phrases);
+  return (
+    <div className="readLanguage">
+      <label>
+        <Languages /> Read in
+        <select
+          aria-label="Read in"
+          value={custom ? "other" : lang}
+          onChange={(e) => {
+            const value = e.target.value;
+            edit(value === "other");
+            if (value !== "other" && value !== lang) choose(value);
+          }}
+        >
+          <option value="">Original</option>
+          {lang && !options.includes(lang) && <option>{lang}</option>}
+          {options.map((l) => (
+            <option key={l}>{l}</option>
+          ))}
+          {ai && <option value="other">Other language…</option>}
+        </select>
+      </label>
+      {custom ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const name = e.target.elements.language.value.trim();
+            if (name.length >= 2) {
+              choose(name);
+              edit(false);
+            }
+          }}
+        >
+          <input
+            autoFocus
+            name="language"
+            aria-label="Other language"
+            placeholder="Language name"
+            required
+            maxLength={45}
+            pattern={String.raw`['’\p{L} ]{2,45}`}
+          />
+          <button>Apply</button>
+        </form>
+      ) : (
+        <small role="status">
+          {!ai ? (
+            "Starters only · Gemini offline"
+          ) : failure ? (
+            <>
+              Translation paused{" "}
+              <button className="plain" title={failure} onClick={retry}>
+                Retry
+              </button>
+            </>
+          ) : pending ? (
+            "Translating…"
+          ) : lang ? (
+            "Auto · Gemini"
+          ) : (
+            "Auto-translate with Gemini"
+          )}
+        </small>
+      )}
+    </div>
+  );
+}
+
+function Room({
+  thread,
+  events,
+  user,
+  shops,
+  api,
+  refresh,
+  locate,
+  back,
+  ai,
+  initial,
+  print,
+}) {
+  const driver = user.role === "driver",
+    shop = shops.find((s) => s.id === thread.shop),
+    status = stateOf(events);
+  const attachment = useRef();
+  const [photo, attach] = useState(null);
+  const [draft, write] = useState(initial || ""),
+    [panel, setPanel] = useState(""),
+    [error, fail] = useState(""),
+    [busy, wait] = useState(false),
+    [advice, recommend] = useState("");
+  const log = useRef(),
+    field = useRef();
+  const unavailable =
+    !shop?.chatable || shop.status !== "approved" || (!driver && !shop.mine);
+  const previous = events
+    .slice(
+      events.findLastIndex(
+        (m) => m.kind === "status" && m.body === "Resolved",
+      ) + 1,
+    )
+    .findLast((m) => m.kind === "estimate");
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [events.length, panel]);
+  function toggle(name) {
+    fail("");
+    setPanel(panel === name ? "" : name);
+  }
+  async function execute(fn) {
+    if (busy) return;
+    wait(true);
+    fail("");
+    try {
+      await fn();
+    } catch (e) {
+      fail(e.message);
+    } finally {
+      wait(false);
+    }
+  }
+  function send(data) {
+    execute(async () => {
+      const payload = { shop: thread.shop, driver: thread.driver, ...data };
+      if (photo && !data.kind) {
+        const form = new FormData();
+        for (const [key, value] of Object.entries(payload))
+          form.append(key, value);
+        form.append("photo", photo, "photo.jpg");
+        await api("messages", form);
+        attach(null);
+      } else await api("messages", payload);
+      if (!data.kind) write("");
+      setPanel("");
+      await refresh();
+    });
+  }
+  const reading = useChatLanguage(events, user, ai, api);
+  const { lang: language, translated, originals, reveal } = reading;
+  const suggestions = (phrases[language] || phrases.English).slice(
+    driver ? 0 : 4,
+    driver ? 4 : 8,
+  );
+  const context = events
+    .slice(
+      events.findLastIndex(
+        (m) => m.kind === "status" && m.body === "Resolved",
+      ) + 1,
+    )
+    .filter((m) => m.kind === "text" && !isLocation(m.body))
+    .slice(-10)
+    .map(
+      (m) => (m.sender === thread.driver ? "Driver: " : "Mechanic: ") + m.body,
+    )
+    .join("\n")
+    .slice(-4800);
+  const title = driver ? thread.title : thread.contact;
+  return (
+    <section className="room">
+      <div className="roomHead">
+        <button className="plain" aria-label="Back to messages" onClick={back}>
+          <ArrowLeft />
+        </button>
+        <div className="grow">
+          <b>{title}</b>
+          <small>
+            {driver
+              ? shop?.open
+                ? "Open now"
+                : "Currently closed"
+              : thread.title}
+          </small>
+        </div>
+        <button
+          className="statusBtn"
+          disabled={!events.length || unavailable}
+          onClick={() => toggle("status")}
+        >
+          {status}
+          <ChevronDown />
+        </button>
+      </div>
+      <ReadLanguage reading={reading} ai={ai} />
+      {panel === "status" && (
+        <div className="choices tray">
+          {["Open", "In progress", "Resolved"].map((v) => (
+            <button
+              disabled={v === status || busy}
+              key={v}
+              onClick={() => send({ kind: "status", body: v })}
+            >
+              {v === "Resolved" && <Check />}
+              {v}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="conversation" ref={log} aria-live="polite">
+        {!events.length && (
+          <div className="hello">
+            <div className="logo">
+              <MessageCircle />
+            </div>
+            <h2>Start a conversation</h2>
+            <p>
+              Describe your vehicle and what happened, or choose a starter
+              below.
+            </p>
+            {shop?.demo && (
+              <small>Sample inbox · Avoid sharing personal details.</small>
+            )}
+          </div>
+        )}
+        {events.map((m) =>
+          m.kind === "status" ? (
+            <div className="event" key={m.id}>
+              {m.body} · {date(m.created)}
+            </div>
+          ) : (
+            <div
+              className={"bubble " + (m.sender === user.id ? "mine" : "")}
+              key={m.id}
+            >
+              {m.kind === "photo" && <ChatPhoto id={m.id} />}
+              {m.details ? (
+                <Receipt m={m} print={print} />
+              ) : isLocation(m.body) ? (
+                <a
+                  className="directions"
+                  href={m.body.slice(13)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <MapPin />
+                  View location
+                </a>
+              ) : (
+                <span dir="auto">
+                  {originals[m.id] ? m.body : translated[m.id] || m.body}
+                </span>
+              )}
+              <footer>
+                <time>{date(m.created)}</time>
+                {translated[m.id] && (
+                  <button
+                    className="plain"
+                    onClick={() =>
+                      reveal((prev) => ({ ...prev, [m.id]: !prev[m.id] }))
+                    }
+                  >
+                    {originals[m.id] ? "Show translation" : "Show original"}
+                  </button>
+                )}
+              </footer>
+            </div>
+          ),
+        )}
+      </div>
+      {error && <div className="error chatError">{error}</div>}
+      {unavailable ? (
+        <p className="tray">
+          Read-only history · This mechanic is unavailable.
+        </p>
+      ) : status === "Resolved" ? (
+        <button
+          className="tray"
+          disabled={busy}
+          onClick={() => send({ kind: "status", body: "Open" })}
+        >
+          Reopen conversation
+        </button>
+      ) : (
+        <>
+          {!["estimate", "invoice"].includes(panel) && (
+            <div className="chatTools">
+              <button onClick={() => toggle("cost")}>
+                <ReceiptText />
+                Estimate
+              </button>
+              {!driver && (
+                <button onClick={() => toggle("invoice")}>
+                  <ClipboardList />
+                  Invoice
+                </button>
+              )}
+              {!shop.demo && (
+                <button
+                  onClick={() =>
+                    locate((c) =>
+                      write(
+                        "My location: https://www.google.com/maps?q=" +
+                          c.latitude +
+                          "," +
+                          c.longitude,
+                      ),
+                    )
+                  }
+                >
+                  <MapPin />
+                  Location
+                </button>
+              )}
+            </div>
+          )}
+          {panel === "cost" && (
+            <div className="tray">
+              <div className="choices">
+                <button
+                  onClick={() => {
+                    if (driver) {
+                      write(suggestions.at(-1));
+                      setPanel("");
+                      field.current.focus();
+                    } else setPanel("estimate");
+                  }}
+                >
+                  {driver ? "Ask for a quote" : "Create estimate"}
+                </button>
+                {ai && (
+                  <button
+                    disabled={!context || busy}
+                    onClick={() =>
+                      execute(async () =>
+                        recommend(
+                          (await api("ai", { task: "estimate", text: context }))
+                            .answer,
+                        ),
+                      )
+                    }
+                  >
+                    <Sparkles />
+                    Get AI estimate
+                  </button>
+                )}
+              </div>
+              {ai && (
+                <small>
+                  AI uses up to 10 recent text messages with Gemini. Only the
+                  mechanic can confirm pricing.
+                </small>
+              )}
+              {advice && <p>{advice}</p>}
+            </div>
+          )}
+          {["estimate", "invoice"].includes(panel) ? (
+            <Bill
+              key={panel}
+              kind={panel}
+              initial={panel === "invoice" ? previous?.details.items : null}
+              busy={busy}
+              send={send}
+              close={() => toggle(panel)}
+            />
+          ) : (
+            <>
+              {photo && (
+                <PhotoPreview
+                  photo={photo}
+                  remove={() => attach(null)}
+                  busy={busy}
+                />
+              )}
+              {!photo && !draft && !panel && events.length < 5 && (
+                <div className="starters">
+                  {suggestions.map((v) => (
+                    <button
+                      key={v}
+                      onClick={() => {
+                        write(v);
+                        field.current.focus();
+                      }}
+                    >
+                      {v}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <form
+                className="compose"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (photo || draft.trim()) send({ body: draft });
+                }}
+              >
+                <input
+                  type="file"
+                  ref={attachment}
+                  hidden
+                  accept="image/jpeg,image/png,image/webp"
+                  aria-label="Choose chat photo"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (file)
+                      execute(async () => attach(await preparePhoto(file)));
+                  }}
+                />
+                <button
+                  type="button"
+                  className="attachPhoto"
+                  aria-label="Attach photo"
+                  title="Attach photo"
+                  disabled={busy}
+                  onClick={() => attachment.current.click()}
+                >
+                  <ImagePlus />
+                </button>
+                <input
+                  dir="auto"
+                  ref={field}
+                  placeholder={
+                    photo ? "Add a caption (optional)" : "Type a message"
+                  }
+                  maxLength={1000}
+                  disabled={busy}
+                  value={draft}
+                  onChange={(e) => write(e.target.value)}
+                />
+                <button
+                  className="primary"
+                  aria-label="Send"
+                  disabled={(!photo && !draft.trim()) || busy}
+                >
+                  <Send />
+                </button>
+              </form>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+export default function Messages({
+  user,
+  messages,
+  thread,
+  chat,
+  api,
+  inbox,
+  ai,
+  shops,
+  areaName,
+  radius,
+  locate,
+  unread,
+  go,
+}) {
+  const [history, archive] = useState(false),
+    [preferred, remember] = useState(thread?.shop),
+    [starter, setStarter] = useState(""),
+    [receipt, print] = useState(null);
+  const driver = user.role === "driver";
+  const aiOpen = driver && !!thread?.ai;
+  const groups = new Map();
+  for (const m of messages) {
+    const key = m.shop + "-" + m.driver;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(m);
+  }
+  const rows = [...groups.values()]
+    .reverse()
+    .sort((a, b) => b.at(-1).id - a.at(-1).id);
+  const selected = thread
+    ? groups.get(thread.shop + "-" + thread.driver) || []
+    : [];
+  const list = rows.filter(
+    (events) => (stateOf(events) === "Resolved") === history,
+  );
+  function choose(m) {
+    chat(m);
+    if (m?.shop) remember(m.shop);
+    setStarter("");
+  }
+  function doPrint(m) {
+    print(m);
+    setTimeout(() => {
+      window.print();
+      print(null);
+    }, 100);
+  }
+  return (
+    <div className={"mail " + (thread ? "reading" : "")}>
+      <aside>
+        <div className="row">
+          <h2>Messages</h2>
+        </div>
+        {driver && (
+          <button
+            className={"assistantRow" + (aiOpen ? " current" : "")}
+            aria-label="Chat with AI"
+            aria-pressed={aiOpen}
+            onClick={() => choose({ ai: true })}
+          >
+            <AIIcon />
+            <span className="thread">
+              <b>Chat with AI</b>
+              <small>RoadFix assistant</small>
+            </span>
+            <ChevronRight />
+          </button>
+        )}
+        <div className="mailTabs">
+          <button
+            className={!history ? "selected" : ""}
+            onClick={() => archive(false)}
+          >
+            Active
+          </button>
+          <button
+            className={history ? "selected" : ""}
+            onClick={() => archive(true)}
+          >
+            <Clock />
+            History
+          </button>
+        </div>
+        {!list.length && (
+          <div className="emptyInbox">
+            <p>
+              {history
+                ? "Resolved conversations appear here."
+                : driver
+                  ? "Your mechanic chats will appear here."
+                  : "No active conversations yet."}
+            </p>
+            {driver && !history && (
+              <button className="plain" onClick={() => go("Explore")}>
+                <Store />
+                Find a mechanic
+              </button>
+            )}
+          </div>
+        )}
+        {list.map((events) => {
+          const m = events.at(-1);
+          return (
+            <button
+              key={m.id}
+              className={
+                "threadRow " + (thread && same(m, thread) ? "current" : "")
+              }
+              onClick={() => choose(m)}
+            >
+              <span className="thread">
+                <b>
+                  {events.some(unread) && <span className="unread" />}
+                  {driver ? m.title : m.contact}
+                </b>
+                <small>
+                  {driver ? "" : m.title + " · "}
+                  {m.kind === "photo"
+                    ? m.body
+                      ? "Photo · " + m.body
+                      : "Photo"
+                    : m.body}
+                </small>
+                <small>
+                  {date(m.created)} · {stateOf(events)}
+                </small>
+              </span>
+            </button>
+          );
+        })}
+      </aside>
+      {driver && (
+        <ChatWithAI
+          {...{
+            active: aiOpen,
+            user,
+            api,
+            ai,
+            shops,
+            preferred,
+            areaName,
+            radius,
+          }}
+          back={() => choose(null)}
+          handoff={(s, summary) => {
+            setStarter(summary);
+            remember(s.id);
+            archive(false);
+            chat({ shop: s.id, title: s.name, driver: user.id });
+          }}
+        />
+      )}
+      {aiOpen ? null : thread ? (
+        <Room
+          key={thread.shop + "-" + thread.driver}
+          {...{
+            thread,
+            events: selected,
+            user,
+            shops,
+            api,
+            locate,
+            ai,
+            print: doPrint,
+          }}
+          initial={starter}
+          refresh={async () => inbox(await api("messages"))}
+          back={() => {
+            archive(stateOf(selected) === "Resolved");
+            choose(null);
+          }}
+        />
+      ) : (
+        <section className="idle">
+          <div className="logo">
+            <MessageCircle />
+          </div>
+          <h2>{driver ? "How can we help?" : "Your shop inbox"}</h2>
+          <p>
+            {driver
+              ? "Choose a conversation or start with a nearby mechanic."
+              : "Select a driver to reply, share a quote or issue an invoice."}
+          </p>
+          {driver && (
+            <button className="primary" onClick={() => go("Explore")}>
+              <Store />
+              Find a mechanic
+            </button>
+          )}
+        </section>
+      )}
+      {receipt && (
+        <div id="print-document">
+          <h2>RoadFix</h2>
+          <Receipt m={receipt} />
+        </div>
+      )}
+    </div>
+  );
+}

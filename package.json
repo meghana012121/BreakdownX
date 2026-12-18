@@ -1,0 +1,47 @@
+{
+  "name": "roadfix",
+  "version": "1.0.0",
+  "description": "",
+  "main": "server.js",
+  "scripts": {
+    "test": "node --test test.js",
+    "dev": "npm run build && node --env-file-if-exists=.env server.js",
+    "start": "node --env-file-if-exists=.env server.js --production",
+    "build": "vite build",
+    "preview": "node preview.js",
+    "seed": "node --env-file=.env populate.js",
+    "flows": "node flows.js",
+    "smoke": "node --env-file-if-exists=.env smoke.js",
+    "local": "npm run build && node --env-file-if-exists=.env server.js --local",
+    "mail:check": "node --env-file-if-exists=.env check-mail.js",
+    "test:production": "npm run build && node production-check.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@fontsource-variable/inter": "^5.3.2",
+    "@mapbox/vector-tile": "^3.0.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "express": "^5.3.0",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^1.94.0",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.7",
+    "pbf": "^5.2.1",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.6",
+    "vite": "^8.4.4"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.0",
+    "prettier": "^3.10.3",
+    "smtp-server": "^3.22.0"
+  }
+}

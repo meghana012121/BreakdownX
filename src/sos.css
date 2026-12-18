@@ -1,0 +1,115 @@
+button.sosButton,
+a.sosButton {
+  background: light-dark(#c61f39, #ba1934);
+  color: white;
+  font-weight: 750;
+  border: 0;
+  letter-spacing: 0.02em;
+}
+button.sosButton:hover,
+a.sosButton:hover {
+  background: #a0102b;
+}
+.account-actions .sosButton {
+  height: 40px;
+  padding: 0 15px;
+  flex: none;
+}
+.sosPanel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.sosPanel .sosButton {
+  height: 50px;
+  font-size: 16px;
+}
+.sosPanel small,
+.sosLocation {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.sosPanel [role="alert"] {
+  color: light-dark(#b50025, #ff99a8);
+}
+.sosLabel,
+.sosLocation,
+.sosPanel strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sosLabel {
+  font-size: 17px;
+  font-weight: 700;
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
+  margin-top: 4px;
+}
+.sosLocation button {
+  margin-left: auto;
+  color: var(--blue);
+}
+.sosPanel svg {
+  flex: none;
+  width: 18px;
+}
+.sosPanel input {
+  width: 100%;
+}
+.incidentGrid,
+.injuryGrid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.injuryGrid {
+  grid-template-columns: repeat(3, 1fr);
+}
+.incidentGrid button,
+.injuryGrid button {
+  white-space: normal;
+  padding: 5px;
+  gap: 5px;
+  font-size: 13px;
+  height: auto;
+  min-height: 44px;
+}
+.sosPanel [aria-pressed="true"] {
+  border-color: var(--blue);
+  background: var(--banner);
+  color: var(--blue);
+}
+.sosPanel div {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sosPreview {
+  background: var(--banner);
+  border-radius: 12px;
+  padding: 14px;
+  line-height: 1.55;
+  font-size: 13px;
+}
+@media (max-width: 550px) {
+  .account-actions .sosButton {
+    height: 37px;
+    padding: 0 11px;
+  }
+}
+@media (max-width: 420px) {
+  .account-actions .login span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+  }
+  .account-actions .login {
+    padding: 0;
+    width: 37px;
+  }
+  .account-actions {
+    gap: 5px;
+  }
+}

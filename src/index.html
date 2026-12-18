@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#ffffff" />
+    <script>
+      // Resolve the palette before the browser paints the page.
+      const preference = window.matchMedia("(prefers-color-scheme: dark)");
+      function applyTheme() {
+        const saved = localStorage.getItem("roadfix-theme");
+        const dark = saved ? saved === "dark" : preference.matches;
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        document.querySelector('meta[name="theme-color"]').content = dark
+          ? "#131e30"
+          : "#ffffff";
+      }
+      applyTheme();
+      preference.addEventListener("change", applyTheme);
+      window.addEventListener("storage", applyTheme);
+    </script>
+    <title>RoadFix — Find nearby mechanics</title>
+  </head>
+  <body style="margin: 0">
+    <div id="root"></div>
+    <script type="module" src="/main.jsx"></script>
+  </body>
+</html>
