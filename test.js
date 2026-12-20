@@ -96,6 +96,14 @@ test("Shop moderation, roles and private conversations", async () => {
     const data = { shop: id, driver: uid, body: "Flat tyre" };
     await driver("messages", data);
     assert.equal((await owner("messages"))[0].body, data.body);
+    const firstMessage = (await owner("messages"))[0];
+    assert.equal(firstMessage.seen, false);
+    await other("messages/read", { id: firstMessage.id });
+    assert.equal((await owner("messages"))[0].seen, false);
+    await owner("messages/read", { id: firstMessage.id });
+    assert.equal((await owner("messages"))[0].seen, true);
+    assert.equal((await driver("account-history"))[0].event, "Signed in");
+    assert.deepEqual(await driver("ai/history"), []);
     await other("messages", data, 403);
     assert.deepEqual(await other("messages"), []);
     await owner("messages", { ...data, body: "On my way" });
@@ -151,6 +159,32 @@ test("Shop moderation, roles and private conversations", async () => {
     const log = await driver("messages");
     assert.equal(log.at(-2).details.total, 15550);
     assert.equal(log.at(-1).body, "Resolved");
+    const second = await client();
+    await second("auth", {
+      email: "mechanic2@example.test",
+      password: "12345678",
+      register: true,
+      name: "Second",
+      role: "owner",
+    });
+    assert.deepEqual(await second("shops"), []);
+    assert.deepEqual(await second("messages"), []);
+    await second(path, undefined, 404);
+    await second("shops", { ...shop, id }, 403);
+    await second("messages", data, 403);
+    const another = await second("shops", { ...shop, name: "Second shop" });
+    await admin("status", { id: another.id, status: "approved" });
+    assert.ok(!(await owner("shops")).some((s) => s.id === another.id));
+    const request = {
+      ...data,
+      shop: another.id,
+      kind: "request",
+      body: "Need a battery",
+    };
+    await driver("messages", request);
+    assert.equal((await second("messages"))[0].kind, "request");
+    await second("messages", request, 400);
+    assert.ok(!(await owner("messages")).some((m) => m.shop === another.id));
     const ticket = await driver("tickets", { issue: "Need support" });
     await owner("tickets", { id: ticket.id, status: "Resolved" }, 403);
     assert.deepEqual(await other("tickets"), []);
@@ -184,6 +218,15 @@ test("Shop moderation, roles and private conversations", async () => {
     await admin("status", { id: created, status: "archived" });
     assert.equal(await getShop(), undefined);
     await admin("status", { id: created, status: "approved" });
+    await admin("shops", {
+      ...shop,
+      id,
+      ownerId: (await second("me")).user.id,
+    });
+    await owner(path, undefined, 404);
+    await second(path, undefined, 404);
+    assert.ok(!(await owner("messages")).some((m) => m.shop === id));
+    assert.ok(!(await second("messages")).some((m) => m.shop === id));
     await admin("users", { id: (await owner("me")).user.id, disabled: true });
     assert.equal(await getShop(), undefined);
     await owner("shops", shop, 401);
@@ -227,7 +270,26 @@ test("Shop moderation, roles and private conversations", async () => {
     assert.equal((await other("me")).user.role, "owner");
     await admin("users", { id: otherId, role: "admin" });
     await other("users", undefined, 401);
+    await driver("profile", { name: "  " }, 400);
+    await driver("profile", { name: "x".repeat(81) }, 400);
+    await driver("profile", {
+      name: "  Mira Shah ",
+      role: "admin",
+      email: "other@example.com",
+    });
+    const profile = (await driver("me")).user;
+    assert.equal(profile.name, "Mira Shah");
+    assert.equal(profile.role, "driver");
+    assert.equal(profile.email, "driver@roadfix.test");
     await driver("logout", {});
+    await driver("account-history", undefined, 401);
+    const returning = await client("driver");
+    assert.deepEqual(
+      (await returning("account-history")).map((e) => e.event),
+      ["Signed in", "Signed out", "Signed in"],
+    );
+    assert.equal((await returning("me")).user.name, "Mira Shah");
+    await driver("profile", { name: "Guest" }, 401);
     await driver("messages", undefined, 401);
   } finally {
     server.kill();

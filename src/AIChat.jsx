@@ -42,10 +42,8 @@ export function ChatWithAI({
   areaName,
   radius,
 }) {
-  const key = "roadfix-ai-" + user.id;
-  const [turns, update] = useState(() =>
-    JSON.parse(sessionStorage.getItem(key) || "[]"),
-  );
+  const [turns, update] = useState([]);
+  const [loading, load] = useState(true);
   const [draft, write] = useState(""),
     [pending, wait] = useState(""),
     [error, fail] = useState(""),
@@ -91,7 +89,7 @@ export function ChatWithAI({
   }, [draft, active, picker]);
   async function send(message) {
     const text = message.trim();
-    if (!text || !ai || pending) return;
+    if (!text || !ai || pending || loading) return;
     wait(text);
     write("");
     fail("");
@@ -106,8 +104,6 @@ export function ChatWithAI({
       });
       const next = [...turns, { question: text, answer, service, vehicle }];
       update(next);
-      if (sessionStorage.getItem(key) !== null)
-        sessionStorage.setItem(key, JSON.stringify(next));
     } catch (e) {
       fail(e.message);
       write(text);
@@ -116,23 +112,44 @@ export function ChatWithAI({
       field.current?.focus();
     }
   }
-  function reset() {
+  async function reset() {
     if (
       (turns.length || draft) &&
       !confirm("Clear this AI conversation and start again?")
     )
       return;
-    update([]);
-    sessionStorage.removeItem(key);
+    load(true);
+    try {
+      await api("ai/clear", {});
+      update([]);
+    } catch (e) {
+      fail(e.message);
+      return;
+    } finally {
+      load(false);
+    }
     write("");
     fail("");
     pick(false);
     field.current?.focus();
   }
   useEffect(() => {
-    if (active && !sessionStorage.getItem(key))
-      sessionStorage.setItem(key, JSON.stringify(turns));
-  }, [active, turns, key]);
+    let live = true;
+    load(true);
+    api("ai/history")
+      .then((rows) => {
+        if (live) update(rows);
+      })
+      .catch((e) => {
+        if (live) fail(e.message);
+      })
+      .finally(() => {
+        if (live) load(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [user.id]);
   return (
     <section
       hidden={!active}
@@ -154,7 +171,7 @@ export function ChatWithAI({
         </div>
         {turns.length > 0 && (
           <button
-            disabled={!!pending}
+            disabled={!!pending || loading}
             title="New chat"
             className="newChat"
             aria-label="New chat"
@@ -167,7 +184,7 @@ export function ChatWithAI({
         <button
           className="talkButton"
           onClick={() => pick(!picker)}
-          disabled={!!pending}
+          disabled={!!pending || loading}
           aria-expanded={picker}
         >
           <Wrench />
@@ -338,7 +355,7 @@ export function ChatWithAI({
             />
             <button
               className="primary"
-              disabled={!ai || !draft.trim() || !!pending}
+              disabled={loading || !ai || !draft.trim() || !!pending}
               aria-label="Send to AI"
             >
               <ArrowUp />

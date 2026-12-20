@@ -1,3 +1,5 @@
+import tls from "node:tls";
+import { OAuth2Client } from "google-auth-library";
 import { mailEnabled, sosRoute } from "./sos-route.js";
 import { helpRoutes, stationRoutes } from "./assistance.js";
 import express from "express";
@@ -8,9 +10,19 @@ import { resolve } from "node:path";
 import { seed } from "./seed.js";
 import { services, vehicles } from "./src/data.js";
 
+// Include Windows trust roots when fetching Google's public signing keys.
+if (process.platform === "win32" && tls.setDefaultCACertificates) {
+  tls.setDefaultCACertificates([...new Set([
+    ...tls.getCACertificates("default"),
+    ...tls.getCACertificates("system"),
+  ])]);
+}
+
+const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+const google = new OAuth2Client(clientId);
 const production = process.argv.includes("--production");
 const local = process.argv.includes("--local");
-const demo = local || !process.env.DATABASE_URL;
+const demo = !process.env.DATABASE_URL;
 if (production && demo)
   throw Error("Set DATABASE_URL before production startup");
 const db = demo
@@ -32,6 +44,7 @@ if (!demo)
 const query = async (sql, args) => (await db.query(sql, args)).rows;
 for (const ddl of [
   "users(id serial primary key,email text unique,name text,hash text,role text)",
+  "account_events(id bigserial primary key,uid int not null references users,event text not null,created timestamptz not null default now())",
   "sessions(token text primary key,uid int references users,expires timestamptz)",
   "shops(id serial primary key,owner int references users,info jsonb,status text)",
   "messages(id serial primary key,shop int references shops,driver int references users,sender int references users,body text,created timestamptz default now())",
@@ -48,11 +61,17 @@ await query(
   "create table if not exists ratings(uid int references users, shop int references shops, stars int check(stars between 1 and 5),primary key(uid,shop))",
 );
 
+await query(
+  "create index if not exists account_events_user on account_events(uid,id)",
+);
+await query(
+  "alter table users add column if not exists google_sub text unique",
+);
 async function create(name, email, password, role) {
   return (
     await query(
       "insert into users(name,email,hash,role) values($1,$2,$3,$4) on conflict(email) do nothing returning id",
-      [name, email, await bcrypt.hash(password, 11), role],
+      [name, email, password ? await bcrypt.hash(password, 11) : null, role],
     )
   )[0];
 }
@@ -66,14 +85,12 @@ if (demo) {
   if (owner) await seed(query, owner.id);
   await create("Demo Admin", "admin@roadfix.test", "roadfix-demo", "admin");
   await create("Demo Driver", "driver@roadfix.test", "roadfix-demo", "driver");
-} else if (
-  process.env.ADMIN_EMAIL &&
-  process.env.ADMIN_PASSWORD?.length >= 12
-) {
+}
+if (clientId && process.env.ADMIN_EMAIL?.trim()) {
   await create(
     "Admin",
     process.env.ADMIN_EMAIL.trim().toLowerCase(),
-    process.env.ADMIN_PASSWORD,
+    null,
     "admin",
   );
 }
@@ -81,6 +98,10 @@ if (demo) {
 const app = express(),
   api = express.Router();
 app.disable("x-powered-by");
+app.use((req, res, next) => {
+  res.set("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  next();
+});
 if (production && process.env.RENDER === "true") app.set("trust proxy", 1);
 app.get("/healthz", async (_req, res) => {
   res.set("Cache-Control", "no-store");
@@ -123,6 +144,7 @@ api.get("/me", (req, res) =>
   res.json({
     user: req.user || null,
     demo,
+    googleClientId: clientId || null,
     sosMail: mailEnabled && canSendSOS(req),
     ai: !!process.env.GEMINI_API_KEY,
   }),
@@ -137,8 +159,8 @@ api.get("/shops", async (req, res) => {
     (select count(*)::int from ratings r where r.shop=s.id) as votes,
     u.disabled as inactive, u.role='owner' and not u.disabled as chatable
     from shops s join users u on u.id=s.owner
-    where ((status='approved' and not u.disabled) or owner=$1 or $2) and (not $3 or not (info ? 'demo')) order by s.id`,
-    [u?.id || 0, u?.role === "admin", production],
+    where (not $4 or owner=$1) and ((status='approved' and not u.disabled) or owner=$1 or $2) and (not $3 or not (info ? 'demo')) order by s.id`,
+    [u?.id || 0, u?.role === "admin", production, u?.role === "owner"],
   );
   res.json(
     rows.map(({ info, ...rest }) => ({
@@ -156,6 +178,55 @@ api.post("/auth", async (req, res) => {
   if (recent.length >= 20)
     return reject(res, "Please try again in a minute", 429);
   attempts.set(ip, [...recent, now]);
+  if (clientId) {
+    const { credential, role } = req.body || {};
+    if (typeof credential !== "string" || !["driver", "owner"].includes(role))
+      return reject(res, "Use Google to sign in", 401);
+    let claims;
+    try {
+      const ticket = await google.verifyIdToken({
+        idToken: credential,
+        audience: clientId,
+      });
+      claims = ticket.getPayload();
+    } catch (error) {
+      if (error.message?.includes("Failed to retrieve verification certificates")) {
+        console.warn("Google certificate retrieval failed", error.code);
+        return reject(res, "Cannot reach Google for verification. Please retry shortly.", 503);
+      }
+      return reject(res, "Google sign-in failed. Please try again.", 401);
+    }
+    if (!claims?.sub || !claims.email_verified || !claims.email)
+      return reject(res, "A verified Google email is required", 403);
+    const email = claims.email.toLowerCase();
+    const authoritative = email.endsWith("@gmail.com") || !!claims.hd;
+    let [user] = await query(
+      "select id,disabled from users where google_sub=$1",
+      [claims.sub],
+    );
+    if (!user) {
+      if (!authoritative)
+        return reject(
+          res,
+          "Please use a Gmail or Google Workspace account.",
+          403,
+        );
+      [user] = await query(
+        "insert into users(name,email,role,google_sub) values($1,$2,$3,$4) on conflict(email) do update set google_sub=excluded.google_sub,hash=null where (users.google_sub is null or users.google_sub=excluded.google_sub) and not users.disabled returning id,disabled",
+        [
+          (claims.name || email.split("@")[0]).slice(0, 80),
+          email,
+          role,
+          claims.sub,
+        ],
+      );
+    }
+    if (!user || user.disabled)
+      return reject(res, "This account is unavailable", 403);
+    return startSession(res, user.id);
+  }
+  if (!demo || process.env.DEMO_DIR !== "memory://")
+    return reject(res, "Google sign-in is not configured", 503);
   const { name, password, role, register } = req.body;
   const email = String(req.body.email).trim().toLowerCase();
   if (
@@ -184,11 +255,15 @@ api.post("/auth", async (req, res) => {
       return reject(res, "Incorrect email or password", 401);
     id = user.id;
   }
+  return startSession(res, id);
+});
+async function startSession(res, id) {
   const token = randomBytes(32).toString("hex");
-  await query(
-    "with logged as (update users set last_login=now() where id=$2 returning id) insert into sessions select $1,id,now()+interval '7 days' from logged",
+  const rows = await query(
+    "with logged as (update users set last_login=now() where id=$2 and not disabled returning id), event as (insert into account_events(uid,event) select id,'Signed in' from logged) insert into sessions select $1,id,now()+interval '7 days' from logged returning uid",
     [digest(token), id],
   );
+  if (!rows.length) return reject(res, "Account unavailable", 403);
   res
     .cookie("session", token, {
       httpOnly: true,
@@ -197,12 +272,34 @@ api.post("/auth", async (req, res) => {
       maxAge: 604800000,
     })
     .json({ id });
-});
+}
 api.use((req, res, next) =>
   req.user ? next() : reject(res, "Please sign in", 401),
 );
+api.get("/account-history", async ({ user }, res) => {
+  res.json(
+    await query(
+      "select event,created from account_events where uid=$1 order by id desc limit 20",
+      [user.id],
+    ),
+  );
+});
+api.post("/profile", async (req, res) => {
+  const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+  if (!name || name.length > 80 || /[\x00-\x1f\x7f]/.test(name))
+    return reject(res, "Enter a name between 1 and 80 characters.");
+  const [updated] = await query(
+    "update users set name=$1 where id=$2 and not disabled returning id,name",
+    [name, req.user.id],
+  );
+  if (!updated) return reject(res, "Account unavailable", 403);
+  res.json(updated);
+});
 api.post("/logout", async (req, res) => {
-  await query("delete from sessions where token=$1", [req.token]);
+  await query(
+    "with ended as (delete from sessions where token=$1 returning uid) insert into account_events(uid,event) select uid,'Signed out' from ended",
+    [req.token],
+  );
   res.clearCookie("session").json({});
 });
 api.get("/users", async ({ user, query: params }, res) => {
@@ -277,18 +374,10 @@ api.post("/users", async ({ user, body: b }, res) => {
     !b.name.trim() ||
     b.name.length > 80 ||
     typeof b.email !== "string" ||
-    !/^\S+@\S+\.\S+$/.test(b.email) ||
-    typeof b.password !== "string" ||
-    b.password.length < 8 ||
-    Buffer.byteLength(b.password) > 72
+    !/^\S+@\S+\.\S+$/.test(b.email)
   )
     return reject(res, "Check account details");
-  const row = await create(
-    b.name.trim(),
-    b.email.toLowerCase(),
-    b.password,
-    b.role,
-  );
+  const row = await create(b.name.trim(), b.email.toLowerCase(), null, b.role);
   if (!row) return reject(res, "Email already registered");
   res.json(row);
 });

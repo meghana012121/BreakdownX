@@ -38,6 +38,10 @@ import {
   Cog,
   Drill,
   Disc3,
+  Pencil,
+  Check,
+  Mail,
+  ShieldCheck,
   BadgeCheck,
 } from "lucide-react";
 import "@fontsource-variable/inter";
@@ -46,6 +50,278 @@ import ShopMap from "./Map";
 import { places, vehicles, services } from "./data";
 import "./style.css";
 import Messages, { Tickets } from "./Messages";
+
+const roleIcons = { driver: Car, owner: Wrench, admin: ShieldCheck };
+
+let googleScript;
+function GoogleLogin({ clientId, submit }) {
+  const target = useRef(null),
+    role = useRef("driver"),
+    latest = useRef(submit);
+  latest.current = submit;
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!clientId) return;
+    let active = true;
+    googleScript ??= new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://accounts.google.com/gsi/client";
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.appendChild(script);
+    });
+    googleScript
+      .then(() => {
+        if (!active) return;
+        const identity = window.google.accounts.id;
+        identity.initialize({
+          client_id: clientId,
+          callback: ({ credential }) => {
+            if (active) latest.current({ credential, role: role.current });
+          },
+        });
+        identity.renderButton(target.current, {
+          theme: "outline",
+          size: "large",
+          text: "continue_with",
+          shape: "pill",
+        });
+      })
+      .catch(() => {
+        googleScript = null;
+        if (active) setError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [clientId]);
+  return (
+    <>
+      <fieldset className="rolePicker">
+        <legend>Choose your role for a new account</legend>
+        <div>
+          {["driver", "owner"].map((value) => {
+            const Icon = roleIcons[value];
+            return (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name="newRole"
+                  value={value}
+                  defaultChecked={value === "driver"}
+                  onChange={() => {
+                    role.current = value;
+                  }}
+                />
+                <Icon aria-hidden="true" />
+                <strong>{roleLabels[value]}</strong>
+                <small>
+                  {value === "driver"
+                    ? "Find roadside help"
+                    : "Manage your shop"}
+                </small>
+                <Check aria-hidden="true" />
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+      <small>Returning users and admins keep their existing role.</small>
+      <div ref={target} style={{ alignSelf: "center" }} />
+      {!clientId && <button disabled>Continue with Google</button>}
+      {!clientId && <small>Google sign-in is awaiting configuration.</small>}
+      {error && (
+        <small role="alert">
+          Google couldn't load. Check your connection and reopen sign-in.
+        </small>
+      )}
+    </>
+  );
+}
+
+function AccountMenu({ user, openProfile, logout }) {
+  const [open, toggle] = useState(false);
+  const root = useRef(null);
+  const Icon = roleIcons[user.role] || UserRound;
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e) => {
+      if (!root.current?.contains(e.target)) toggle(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+    };
+  }, [open]);
+  return (
+    <div
+      ref={root}
+      className="accountMenu"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          toggle(false);
+          root.current.firstElementChild.focus();
+        }
+      }}
+    >
+      <button
+        className="login signedIn"
+        aria-expanded={open}
+        title={user.name}
+        onClick={() => toggle(!open)}
+      >
+        <Icon aria-hidden="true" />
+        <strong>{user.name.trim().split(/\s+/)[0]}</strong>
+        <ChevronDown aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="accountDropdown">
+          <button
+            onClick={() => {
+              toggle(false);
+              root.current.firstElementChild.focus();
+              openProfile();
+            }}
+          >
+            <UserRound />
+            My Profile
+          </button>
+          <button
+            onClick={() => {
+              toggle(false);
+              logout();
+            }}
+          >
+            <LogOut />
+            Sign out
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Profile({ user, updated }) {
+  const [events, setEvents] = useState(null);
+  useEffect(() => {
+    let live = true;
+    api("account-history")
+      .then((rows) => {
+        if (live) setEvents(rows);
+      })
+      .catch(() => {
+        if (live) setEvents(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [user.id]);
+  const [editing, edit] = useState(false);
+  const [name, setName] = useState(user.name);
+  const [busy, saving] = useState(false);
+  const [error, setError] = useState("");
+  const Icon = roleIcons[user.role] || UserRound;
+  async function saveName(e) {
+    e.preventDefault();
+    if (!name.trim() || busy) return;
+    saving(true);
+    try {
+      const result = await api("profile", { name: name.trim() });
+      updated(result);
+      setName(result.name);
+      edit(false);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      saving(false);
+    }
+  }
+  return (
+    <section className="profileDetails">
+      <div>
+        <UserRound />
+        {editing ? (
+          <form onSubmit={saveName}>
+            <label>
+              Name
+              <input
+                autoFocus
+                required
+                disabled={busy}
+                maxLength={80}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+            {error && <small role="alert">{error}</small>}
+            <div className="actions">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setName(user.name);
+                  edit(false);
+                  setError("");
+                }}
+              >
+                Cancel
+              </button>
+              <button className="primary" disabled={busy || !name.trim()}>
+                {busy ? "Saving?" : "Save"}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <>
+            <div>
+              <small>Name</small>
+              <strong>{user.name}</strong>
+            </div>
+            <button
+              className="plain"
+              aria-label="Edit name"
+              onClick={() => edit(true)}
+            >
+              <Pencil />
+              Edit
+            </button>
+          </>
+        )}
+      </div>
+      <div>
+        <Icon />
+        <div>
+          <small>Role</small>
+          {roleLabels[user.role]}
+        </div>
+      </div>
+      <div>
+        <Mail />
+        <div>
+          <small>Email address</small>
+          {user.email}
+        </div>
+      </div>
+      <details className="loginHistory">
+        <summary>Recent sign-in activity</summary>
+        {events === false
+          ? "Activity unavailable"
+          : !events
+            ? "Loading..."
+            : !events.length
+              ? "No activity recorded yet"
+              : events.map(({ event, created }, i) => (
+                  <div className="row" key={i}>
+                    <span>{event}</span>
+                    <small>{new Date(created).toLocaleString()}</small>
+                  </div>
+                ))}
+      </details>
+    </section>
+  );
+}
 
 async function api(path, data) {
   const multipart = data instanceof FormData;
@@ -130,7 +406,8 @@ function Choices({ options, value, set }) {
   );
 }
 function App() {
-  const [shops, setShops] = useState([]),
+  const [shopFilter, selectShop] = useState("");
+  const [allShops, setShops] = useState([]),
     [account, setAccount] = useState({}),
     [modal, show] = useState(""),
     [error, fail] = useState(""),
@@ -149,28 +426,43 @@ function App() {
     [thread, chat] = useState(null),
     [messages, inbox] = useState([]),
     [loaded, ready] = useState(false),
-    [area, setArea] = useState(""),
-    [register, join] = useState(false);
+    [area, setArea] = useState("");
   const { user, demo } = account,
     key = "saved-" + (user?.id || "guest");
-  const [seen, markSeen] = useState({});
-  const seenKey = "seen-" + user?.id;
+
+  const mechanic = user?.role === "owner";
+  const shops = useMemo(
+    () => (mechanic ? allShops.filter((s) => s.mine) : allShops),
+    [mechanic, allShops],
+  );
   const conversationKey = (m) => m.shop + "-" + m.driver;
-  const unread = (m) =>
-    m.sender !== user?.id && m.id > (seen[conversationKey(m)] || 0);
-  useEffect(() => {
-    markSeen(JSON.parse(localStorage.getItem(seenKey) || "{}"));
-  }, [seenKey]);
+  const unread = (m) => m.sender !== user?.id && !m.seen;
   useEffect(() => {
     if (!user || !thread || thread.ai || page !== "Messages") return;
     const k = conversationKey(thread);
-    const last = messages.findLast((m) => conversationKey(m) === k);
-    if (last && last.id > (seen[k] || 0)) {
-      const updated = { ...seen, [k]: last.id };
-      markSeen(updated);
-      localStorage.setItem(seenKey, JSON.stringify(updated));
-    }
-  }, [messages, thread, page, user, seen]);
+    const last = messages.findLast(
+      (m) => conversationKey(m) === k && unread(m),
+    );
+    if (!last) return;
+    let active = true;
+    api("messages/read", { id: last.id })
+      .then(() => {
+        if (active)
+          inbox((rows) =>
+            rows.map((m) =>
+              conversationKey(m) === k && m.id <= last.id
+                ? { ...m, seen: true }
+                : m,
+            ),
+          );
+      })
+      .catch((e) => {
+        if (active) fail(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [messages, thread, page, user]);
   const dialog = useRef();
   const refresh = async () => {
     const [a, b] = await Promise.all([api("me"), api("shops")]);
@@ -326,7 +618,6 @@ function App() {
   function start(s) {
     if (!user) {
       chat(s ? { shop: s.id, title: s.name } : { inbox: true });
-      join(false);
       show("Sign in");
       return;
     }
@@ -512,19 +803,24 @@ function App() {
       : user?.role === "admin"
         ? "Admin"
         : null;
-  const tabs = [
-    ["Explore", Compass],
-    ...(user?.role === "admin"
-      ? [
-          ["Users", Users],
-          ["Tickets", LifeBuoy],
-        ]
-      : [
-          ["Saved", Bookmark],
-          ["Messages", MessageCircle],
-        ]),
-    ...(manage ? [[manage, Store]] : []),
-  ];
+  const tabs = mechanic
+    ? [
+        ["My shops", Store],
+        ["Messages", MessageCircle],
+      ]
+    : [
+        ["Explore", Compass],
+        ...(user?.role === "admin"
+          ? [
+              ["Users", Users],
+              ["Tickets", LifeBuoy],
+            ]
+          : [
+              ["Saved", Bookmark],
+              ["Messages", MessageCircle],
+            ]),
+        ...(manage ? [[manage, Store]] : []),
+      ];
   const locations = [
     ...places,
     ...shops
@@ -545,14 +841,13 @@ function App() {
     typeof modal === "object"
       ? shops.find((s) => s.id === modal.id && s.status === "approved")
       : null;
+
   const title =
     typeof modal === "object"
       ? "Shop details"
-      : modal === "Sign in" && register
-        ? "Create account"
-        : modal === "Support"
-          ? "Report an issue"
-          : modal;
+      : modal === "Support"
+        ? "Report an issue"
+        : modal;
   async function auth(data) {
     const { id } = await api("auth", data);
     const current = await refresh();
@@ -568,6 +863,12 @@ function App() {
       chat(null);
       go("Explore");
       show("Admin");
+      return;
+    }
+    if (current.user.role === "owner" && !thread?.inbox) {
+      chat(null);
+      show("");
+      go("Explore");
       return;
     }
     if (thread?.inbox) {
@@ -609,10 +910,19 @@ function App() {
               <button
                 key={t}
                 aria-label={t}
-                className={page === t ? "active" : ""}
+                className={
+                  (mechanic && page !== "Messages" ? "My shops" : page) === t
+                    ? "active"
+                    : ""
+                }
                 onClick={() => {
-                  if (t === "Messages") start();
-                  else if (t === manage) show(t);
+                  if (t === "Messages") {
+                    selectShop("");
+                    start();
+                  } else if (mechanic) {
+                    chat(null);
+                    go("Explore");
+                  } else if (t === manage) show(t);
                   else {
                     reset();
                     go(t);
@@ -652,17 +962,35 @@ function App() {
                 <span>Switch to light theme</span>
               </span>
             </button>
-            <button
-              className="login"
-              onClick={() => {
-                join(false);
-                if (!user) chat(null);
-                show(user ? "Account" : "Sign in");
-              }}
-            >
-              <UserRound />
-              <span>{user ? user.name.split(" ")[0] : "Sign in"}</span>
-            </button>
+            {user ? (
+              <AccountMenu
+                user={user}
+                openProfile={() => show("My Profile")}
+                logout={() =>
+                  run(async () => {
+                    await api("logout", {});
+
+                    selectShop("");
+                    inbox([]);
+                    chat(null);
+                    await refresh();
+                    show("");
+                    go("Explore");
+                  })
+                }
+              />
+            ) : (
+              <button
+                className="login"
+                onClick={() => {
+                  chat(null);
+                  show("Sign in");
+                }}
+              >
+                <UserRound />
+                <span>Sign in</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -675,8 +1003,19 @@ function App() {
           <Messages
             {...{
               user,
-              messages,
-              thread,
+              shopFilter,
+              selectShop,
+              messages: mechanic
+                ? messages.filter((m) => shops.some((s) => s.id === m.shop))
+                : messages,
+              thread:
+                mechanic &&
+                thread &&
+                !messages.some(
+                  (m) => m.shop === thread.shop && m.driver === thread.driver,
+                )
+                  ? null
+                  : thread,
               chat,
               api,
               inbox,
@@ -691,6 +1030,30 @@ function App() {
           />
           {error && !modal && <div className="toast">{error}</div>}
         </>
+      ) : mechanic ? (
+        <main className="wrap management shopHome">
+          <h1>My shops</h1>
+          <Manage
+            {...{
+              user,
+              shops,
+              api,
+              run,
+              refresh,
+              locate,
+              center,
+              Choices,
+              say,
+              messages,
+            }}
+            openInbox={(id) => {
+              selectShop(String(id));
+              chat(null);
+              go("Messages");
+            }}
+          />
+          {error && <div className="error">{error}</div>}
+        </main>
       ) : (
         <main className="wrap">
           <div className="heading">
@@ -847,7 +1210,6 @@ function App() {
             } else if (user) show("Support");
             else {
               chat({ support: true });
-              join(false);
               show("Sign in");
             }
           }}
@@ -947,89 +1309,23 @@ function App() {
               {thread?.support && (
                 <small>Sign in to report an issue and track replies.</small>
               )}
-              {!demo && !register && <small>Sign in as a Driver, Mechanic, or Admin</small>}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const data = Object.fromEntries(new FormData(e.target));
-                  run(() => auth({ ...data, register }));
-                }}
-              >
-                {register && (
-                  <>
-                    <input name="name" placeholder="Full name" required />
-                    <select name="role" aria-label="Account role">
-                      <option value="driver">Driver</option>
-                      <option value="owner">Mechanic</option>
-                    </select>
-                    <small>Admins sign in with an existing account.</small>
-                  </>
-                )}
-                <input name="email" type="email" placeholder="Email" required />
-                <input
-                  name="password"
-                  type="password"
-                  placeholder="Password (8+ characters)"
-                  minLength="8"
-                  required
-                />
-                <button className="primary">{title}</button>
-              </form>
-              <button
-                onClick={() => {
-                  join(!register);
-                  fail("");
-                }}
-              >
-                {register ? "Back to sign in" : "Create an account"}
-              </button>
-              {demo && (
-                <>
-                  <small>Try a demo account</small>
-                  <div className="choices">
-                    {Object.entries(roleLabels).map(([r, label]) => (
-                      <button
-                        key={r}
-                        onClick={() =>
-                          run(() =>
-                            auth({
-                              email: r + "@roadfix.test",
-                              password: "roadfix-demo",
-                            }),
-                          )
-                        }
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
+              <GoogleLogin
+                clientId={account.googleClientId}
+                submit={(data) => run(() => auth(data))}
+              />
             </>
           )}
-          {modal === "Account" && user && (
-            <>
-              <b>
-                {user.name} · {roleLabels[user.role]}
-              </b>
-              {user.email}
-              <button
-                onClick={() =>
-                  run(async () => {
-                    await api("logout", {});
-                    sessionStorage.removeItem("roadfix-ai-" + user.id);
-                    inbox([]);
-                    chat(null);
-                    await refresh();
-                    show("");
-                    go("Explore");
-                  })
-                }
-              >
-                <LogOut />
-                Sign out
-              </button>
-            </>
+          {modal === "My Profile" && user && (
+            <Profile
+              user={user}
+              updated={(result) =>
+                setAccount((a) =>
+                  a.user?.id === result.id
+                    ? { ...a, user: { ...a.user, name: result.name } }
+                    : a,
+                )
+              }
+            />
           )}
           {user && modal === "Support" && <Tickets user={user} api={api} />}
           {modal === manage && manage && (

@@ -292,7 +292,7 @@ function useChatLanguage(events, user, ai, api) {
   if (lang) {
     for (const m of events) {
       if (
-        !["text", "photo"].includes(m.kind) ||
+        !["text", "photo", "request"].includes(m.kind) ||
         !m.body ||
         isLocation(m.body) ||
         m.details
@@ -491,7 +491,7 @@ function Room({
         await api("messages", form);
         attach(null);
       } else await api("messages", payload);
-      if (!data.kind) write("");
+      if (!data.kind || data.kind === "request") write("");
       setPanel("");
       await refresh();
     });
@@ -582,6 +582,9 @@ function Room({
               className={"bubble " + (m.sender === user.id ? "mine" : "")}
               key={m.id}
             >
+              {m.kind === "request" && (
+                <strong style={{ display: "block" }}>Service request</strong>
+              )}
               {m.kind === "photo" && <ChatPhoto id={m.id} />}
               {m.details ? (
                 <Receipt m={m} print={print} />
@@ -634,6 +637,19 @@ function Room({
         <>
           {!["estimate", "invoice"].includes(panel) && (
             <div className="chatTools">
+              {driver && (
+                <button
+                  className={panel === "request" ? "selected" : ""}
+                  disabled={!!photo}
+                  onClick={() => {
+                    toggle("request");
+                    field.current?.focus();
+                  }}
+                >
+                  <ClipboardList />
+                  Request service
+                </button>
+              )}
               <button onClick={() => toggle("cost")}>
                 <ReceiptText />
                 Estimate
@@ -740,7 +756,12 @@ function Room({
                 className="compose"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (photo || draft.trim()) send({ body: draft });
+                  if (photo || draft.trim())
+                    send(
+                      panel === "request"
+                        ? { kind: "request", body: draft }
+                        : { body: draft },
+                    );
                 }}
               >
                 <input
@@ -761,7 +782,7 @@ function Room({
                   className="attachPhoto"
                   aria-label="Attach photo"
                   title="Attach photo"
-                  disabled={busy}
+                  disabled={busy || panel === "request"}
                   onClick={() => attachment.current.click()}
                 >
                   <ImagePlus />
@@ -770,7 +791,11 @@ function Room({
                   dir="auto"
                   ref={field}
                   placeholder={
-                    photo ? "Add a caption (optional)" : "Type a message"
+                    panel === "request"
+                      ? "Describe the service you need"
+                      : photo
+                        ? "Add a caption (optional)"
+                        : "Type a message"
                   }
                   maxLength={1000}
                   disabled={busy}
@@ -800,6 +825,8 @@ export default function Messages({
   chat,
   api,
   inbox,
+  shopFilter,
+  selectShop,
   ai,
   shops,
   areaName,
@@ -808,6 +835,7 @@ export default function Messages({
   unread,
   go,
 }) {
+  const [requestsOnly, filterRequests] = useState(false);
   const [history, archive] = useState(false),
     [preferred, remember] = useState(thread?.shop),
     [starter, setStarter] = useState(""),
@@ -816,6 +844,7 @@ export default function Messages({
   const aiOpen = driver && !!thread?.ai;
   const groups = new Map();
   for (const m of messages) {
+    if (!driver && shopFilter && String(m.shop) !== shopFilter) continue;
     const key = m.shop + "-" + m.driver;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(m);
@@ -827,7 +856,9 @@ export default function Messages({
     ? groups.get(thread.shop + "-" + thread.driver) || []
     : [];
   const list = rows.filter(
-    (events) => (stateOf(events) === "Resolved") === history,
+    (events) =>
+      (stateOf(events) === "Resolved") === history &&
+      (!requestsOnly || events.some((m) => m.kind === "request")),
   );
   function choose(m) {
     chat(m);
@@ -845,7 +876,7 @@ export default function Messages({
     <div className={"mail " + (thread ? "reading" : "")}>
       <aside>
         <div className="row">
-          <h2>Messages</h2>
+          <h2>{driver ? "Messages" : "Customers"}</h2>
         </div>
         {driver && (
           <button
@@ -861,6 +892,35 @@ export default function Messages({
             </span>
             <ChevronRight />
           </button>
+        )}
+        {!driver && (
+          <>
+            <select
+              aria-label="Shop inbox"
+              value={shopFilter}
+              onChange={(e) => {
+                selectShop(e.target.value);
+                choose(null);
+              }}
+            >
+              <option value="">All my shops</option>
+              {shops.map((s) => (
+                <option value={s.id} key={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            <button
+              aria-pressed={requestsOnly}
+              className={requestsOnly ? "selected" : ""}
+              onClick={() => {
+                filterRequests(!requestsOnly);
+                choose(null);
+              }}
+            >
+              Service requests only
+            </button>
+          </>
         )}
         <div className="mailTabs">
           <button
@@ -908,6 +968,9 @@ export default function Messages({
                 <b>
                   {events.some(unread) && <span className="unread" />}
                   {driver ? m.title : m.contact}
+                  {!driver && events.some((v) => v.kind === "request") && (
+                    <small>Service request</small>
+                  )}
                 </b>
                 <small>
                   {driver ? "" : m.title + " · "}

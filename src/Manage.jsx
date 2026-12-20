@@ -73,6 +73,8 @@ export default function Manage({
   locate,
   viewShop,
   openUsers,
+  openInbox,
+  messages = [],
   Choices,
   say,
 }) {
@@ -90,7 +92,8 @@ export default function Manage({
     run(reload);
   }, []);
   useEffect(() => {
-    document.querySelector("dialog.management")?.scrollTo(0, 0);
+    if (admin) document.querySelector("dialog.management")?.scrollTo(0, 0);
+    else if (edit) window.scrollTo(0, 0);
   }, [!!edit]);
   const resetList = () => {
     find("");
@@ -111,7 +114,7 @@ export default function Manage({
               s.status === "approved" &&
               !s.inactive,
           );
-          if (published) {
+          if (published && admin) {
             viewShop(published);
             say(body.id ? "Shop updated" : "Shop published");
             return;
@@ -362,7 +365,21 @@ export default function Manage({
               {s.vehicles.join(", ")} · {s.services.join(", ")}
             </small>
             <div className="choices">
-              {s.status === "approved" && !s.inactive && (
+              {!admin && (
+                <button className="selected" onClick={() => openInbox(s.id)}>
+                  <Users />
+                  Customers (
+                  {
+                    new Set(
+                      messages
+                        .filter((m) => m.shop === s.id)
+                        .map((m) => m.driver),
+                    ).size
+                  }
+                  )
+                </button>
+              )}
+              {admin && s.status === "approved" && !s.inactive && (
                 <button className="selected" onClick={() => viewShop(s)}>
                   <MapPin />
                   View on map
@@ -372,7 +389,7 @@ export default function Manage({
                 <>
                   <button disabled={busy} onClick={() => setEdit(s)}>
                     <PenLine />
-                    Edit
+                    {admin ? "Edit" : "Edit shop"}
                   </button>
                   <button
                     disabled={busy}

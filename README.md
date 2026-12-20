@@ -36,7 +36,7 @@ The key stays on the Node server. Chat with AI sends the new message and up to s
 
 ## PostgreSQL
 
-Copy .env.example to .env and supply a dedicated empty PostgreSQL database URL, admin email and a unique admin password of at least 12 characters. The server creates tables at startup. Use `npm run dev` to load .env and connect to that database. This applies additive schema changes for message kinds, mechanic ownership, private photos, document details, conversation indexes and tickets. Existing messages are associated with the shop owner at migration time. Admin credentials only provision a new account on first use. Use a fresh email and verify admin login before opening registration. External databases start without demo accounts or sample shops. Restart after configuring .env.
+Set GOOGLE_CLIENT_ID in .env to the Google OAuth Web client ID. Add http://localhost:5180 and http://127.0.0.1:5180 as authorized JavaScript origins, plus the deployed HTTPS origin. Restart the server. No client secret is needed. Set ADMIN_EMAIL to a trusted Gmail or Workspace address before first sign-in to provision a new administrator. Existing roles are preserved. Set DATABASE_URL for PostgreSQL.
 
 Use `npm run build` then `npm start` behind HTTPS for production. Set DATABASE_URL and configure TLS for your provider. Production uses secure cookies. Keep secrets out of version control. Review public tile service capacity and use a suitable hosted provider before a public launch. Maps require internet access. Location permission works on localhost or HTTPS.
 
@@ -48,7 +48,7 @@ Distances are straight-line estimates. Shop data refreshes every 30 seconds and 
 
 ## Admin workflow
 
-On a configured PostgreSQL database, sign in using the initial admin email and password in the local .env. Open **Users** in the navigation or **Admin → Accounts**. Search by name, email or user ID, filter by role or account status, and select an account to see its last sign-in, assigned shops, bookmarks, ratings and tickets. Active means the account is enabled. Last sign-in is recorded from the first login after this update. Outstanding ticket counts include Open and In review. Admins can reply and update ticket status directly in the profile.
+On a configured PostgreSQL database, sign in using the admin Google account. Open **Users** in the navigation or **Admin → Accounts**. Search by name, email or user ID, filter by role or account status, and select an account to see its last sign-in, assigned shops, bookmarks, ratings and tickets. Active means the account is enabled. Last sign-in is recorded from the first login after this update. Outstanding ticket counts include Open and In review. Admins can reply and update ticket status directly in the profile.
 
 Create owners or drivers with **Add user**. Changing an enabled user's role signs them out and requires confirmation. If the account manages shops, those listings move to the acting admin as call-only listings until a mechanic is assigned. Chat history remains private to its original participants in the corresponding roles. Disabling a user signs them out and hides their shops until re-enabled. Admins cannot change their own access or disable an admin account.
 
@@ -65,7 +65,7 @@ Run `npm run build` then `npm run flows` to check publishing, phone links, priva
 Use the [Render dashboard](https://dashboard.render.com/) and select **New → Blueprint**. Authorize the private GitHub repository, connect the main branch and review render.yaml. It creates one free Node web service in Singapore. The service serves both the frontend and the API.
 
 1. Set DATABASE_URL in Render to the pooled connection string from the existing Neon database. Rotate any previously shared database password before launch. Update your local .env too.
-2. Keep the existing admin account. ADMIN_EMAIL and ADMIN_PASSWORD are unnecessary for this database. Render supplies PORT.
+2. Keep the existing admin account. Configure GOOGLE_CLIENT_ID on Render. Render supplies PORT.
 3. Set GEMINI_API_KEY and optionally GEMINI_MODEL for AI chat, free-form translation and estimates. For direct SOS email on the free plan set RESEND_API_KEY and SOS_FROM to a verified sender address on Resend. For paid compute, SMTP_USER and SMTP_PASS enable Gmail through Nodemailer. Keep secrets in the Render environment. Local .env values stay on your computer.
 4. Select **Deploy Blueprint**. After deployment check /healthz, /api/shops and the home page on the assigned HTTPS domain. Verify sign-in and location permission. Production excludes fictional shops from listings. The live database is shared with local development.
 5. Use the free instance for previews. Choose always-on compute before offering roadside assistance to drivers. Review the map provider's usage policy and capacity before launch.

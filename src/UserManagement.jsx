@@ -289,16 +289,7 @@ export default function UserManagement({ api, user, refresh, say }) {
               <option value="owner">Mechanic</option>
             </select>
           </label>
-          <label>
-            Password
-            <input
-              name="password"
-              type="password"
-              required
-              minLength={8}
-              autoComplete="new-password"
-            />
-          </label>
+          <small>Use the email associated with their Google account.</small>
           {error && <small role="alert">{error}</small>}
           <button className="primary" disabled={busy}>
             Create account
