@@ -354,7 +354,7 @@ export default function Manage({
             </p>
             {admin && (
               <p>
-                Owner · {people.find((p) => p.id === s.ownerId)?.email}
+                Mechanic · {people.find((p) => p.id === s.ownerId)?.email}
                 {s.inactive ? " (disabled)" : ""}
               </p>
             )}

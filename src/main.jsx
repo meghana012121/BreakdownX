@@ -1,3 +1,4 @@
+const roleLabels = { driver: "Driver", owner: "Mechanic", admin: "Admin" };
 import SupportDesk from "./SupportDesk";
 import UserManagement from "./UserManagement";
 import SOS from "./SOS.jsx";
@@ -946,6 +947,7 @@ function App() {
               {thread?.support && (
                 <small>Sign in to report an issue and track replies.</small>
               )}
+              {!demo && !register && <small>Sign in as a Driver, Mechanic, or Admin</small>}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -956,10 +958,11 @@ function App() {
                 {register && (
                   <>
                     <input name="name" placeholder="Full name" required />
-                    <select name="role">
+                    <select name="role" aria-label="Account role">
                       <option value="driver">Driver</option>
-                      <option value="owner">Shop owner</option>
+                      <option value="owner">Mechanic</option>
                     </select>
+                    <small>Admins sign in with an existing account.</small>
                   </>
                 )}
                 <input name="email" type="email" placeholder="Email" required />
@@ -984,19 +987,19 @@ function App() {
                 <>
                   <small>Try a demo account</small>
                   <div className="choices">
-                    {["Driver", "Owner", "Admin"].map((r) => (
+                    {Object.entries(roleLabels).map(([r, label]) => (
                       <button
                         key={r}
                         onClick={() =>
                           run(() =>
                             auth({
-                              email: r.toLowerCase() + "@roadfix.test",
+                              email: r + "@roadfix.test",
                               password: "roadfix-demo",
                             }),
                           )
                         }
                       >
-                        {r}
+                        {label}
                       </button>
                     ))}
                   </div>
@@ -1007,7 +1010,7 @@ function App() {
           {modal === "Account" && user && (
             <>
               <b>
-                {user.name} · {user.role}
+                {user.name} · {roleLabels[user.role]}
               </b>
               {user.email}
               <button

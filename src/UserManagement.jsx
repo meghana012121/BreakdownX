@@ -16,7 +16,7 @@ import {
 import { Tickets } from "./Messages";
 import "./users.css";
 
-const roles = { driver: "Driver", owner: "Shop owner", admin: "Admin" };
+const roles = { driver: "Driver", owner: "Mechanic", admin: "Admin" };
 function Avatar({ person }) {
   return (
     <span className={"userAvatar " + person.role}>
@@ -286,7 +286,7 @@ export default function UserManagement({ api, user, refresh, say }) {
             Role
             <select name="role">
               <option value="driver">Driver</option>
-              <option value="owner">Shop owner</option>
+              <option value="owner">Mechanic</option>
             </select>
           </label>
           <label>

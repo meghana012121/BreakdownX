@@ -28,7 +28,7 @@ const date = (time) =>
     hour: "numeric",
     minute: "2-digit",
   });
-const role = { driver: "Driver", owner: "Shop owner", admin: "Admin" };
+const role = { driver: "Driver", owner: "Mechanic", admin: "Admin" };
 
 function Badge({ status }) {
   const [label, Icon, color] = stages.find(([label]) => label === status);

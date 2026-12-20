@@ -162,7 +162,7 @@ const login = async (role) => {
       ),
     );
   } else {
-    await click(p.locator("dialog"), role);
+    await click(p.locator("dialog"), role === "Owner" ? "Mechanic" : role);
     await p.locator(".login").getByText("Demo").waitFor();
   }
   return p;
@@ -181,7 +181,7 @@ try {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-RoadFix": "1" },
         body: JSON.stringify({
-          name: "Demo " + role,
+          name: "Demo " + (role === "Owner" ? "Mechanic" : role),
           email: role.toLowerCase() + "@roadfix.test",
           role: role.toLowerCase(),
           register: true,

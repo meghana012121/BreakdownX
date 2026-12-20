@@ -58,7 +58,7 @@ async function create(name, email, password, role) {
 }
 if (demo) {
   const owner = await create(
-    "Demo Owner",
+    "Demo Mechanic",
     "owner@roadfix.test",
     "roadfix-demo",
     "owner",
@@ -294,7 +294,7 @@ api.post("/users", async ({ user, body: b }, res) => {
 });
 api.post("/bookmark", async ({ user, body: { id, saved } }, res) => {
   if (user.role === "admin")
-    return reject(res, "Driver or owner required", 403);
+    return reject(res, "Driver or mechanic required", 403);
   if (saved)
     await query(
       "insert into bookmarks select $1,id from shops where id=$2 and status='approved' on conflict do nothing",
@@ -326,7 +326,7 @@ api.post("/rate", async ({ user, body: { id, stars } }, res) => {
 api.post("/shops", async ({ body: b, user: u }, res) => {
   const admin = u.role === "admin";
   if (!admin && u.role !== "owner")
-    return reject(res, "Owner access required", 403);
+    return reject(res, "Mechanic access required", 403);
   const { id, name, address, phone, hours, lat, lng, open } = b;
   const valid = (a, allowed) =>
     Array.isArray(a) && a.length && a.every((v) => allowed.includes(v));
@@ -364,7 +364,7 @@ api.post("/shops", async ({ body: b, user: u }, res) => {
       )
     ).length
   )
-    return reject(res, "Select an active owner");
+    return reject(res, "Select an active mechanic");
   const rows = id
     ? await query(
         "update shops set owner=coalesce($5,owner),info=info || $1::jsonb,status=case when $4 then status else 'pending' end where id=$2 and ($4 or (owner=$3 and status not in ('suspended','archived'))) returning id",
