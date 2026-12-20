@@ -75,7 +75,7 @@ test("Shop moderation, roles and private conversations", async () => {
     });
     const shop = {
       name: "Test Garage",
-      phone: "+910000000000",
+      phone: "+919876543210",
       address: "Road 1",
       lat: 12,
       lng: 77,
@@ -85,6 +85,8 @@ test("Shop moderation, roles and private conversations", async () => {
       vehicles: ["Car"],
     };
     await driver("shops", shop, 403);
+    await owner("shops", { ...shop, phone: "+91123" }, 400);
+    await owner("shops", { ...shop, vehicles: [] }, 400);
     const { id } = await owner("shops", shop);
     const visible = async () =>
       (await driver("shops")).some((s) => s.id === id);
@@ -94,8 +96,53 @@ test("Shop moderation, roles and private conversations", async () => {
     assert.equal(await visible(), true);
     const uid = (await driver("me")).user.id;
     const data = { shop: id, driver: uid, body: "Flat tyre" };
+    const service = {
+      ...data,
+      kind: "request",
+      vehicle: "Car",
+      issues: ["Flat tyre"],
+      location: { lat: 12, lng: 77 },
+    };
+    await driver("messages", data, 403);
+    await driver("messages", { ...service, location: null }, 400);
+    await driver("messages", { ...service, issues: ["Other"] }, 400);
+    const pending = await driver("messages", service);
+    await driver("messages", data, 403);
+    await driver("messages", service, 409);
+    await driver(
+      "messages",
+      { ...data, kind: "approved", requestId: pending.id },
+      403,
+    );
+    const approvalResult = await owner("messages", {
+      ...data,
+      kind: "approved",
+      requestId: pending.id,
+    });
+    await owner(
+      "messages",
+      { ...data, kind: "declined", requestId: pending.id },
+      409,
+    );
+    const approval = approvalResult.id;
+    const confirm = { ...data, kind: "visit_confirm", approval };
+    const live = { approval, point: { lat: 12, lng: 77 } };
+    await driver("messages/live", live, 403);
+    await driver("messages", confirm);
+    await driver("messages", confirm, 409);
+    await owner("messages/live", live, 403);
+    await owner("messages", confirm);
+    await other("messages/live", live, 403);
+    await admin("messages/live", live, 403);
+    await driver("messages/live", live);
+    assert.deepEqual(
+      (await owner("messages/live", { approval })).peer,
+      live.point,
+    );
+    await driver("messages/live", { approval, stop: true });
+    assert.equal((await owner("messages/live", { approval })).peer, null);
     await driver("messages", data);
-    assert.equal((await owner("messages"))[0].body, data.body);
+    assert.equal((await owner("messages")).at(-1).body, data.body);
     const firstMessage = (await owner("messages"))[0];
     assert.equal(firstMessage.seen, false);
     await other("messages/read", { id: firstMessage.id });
@@ -107,7 +154,7 @@ test("Shop moderation, roles and private conversations", async () => {
     await other("messages", data, 403);
     assert.deepEqual(await other("messages"), []);
     await owner("messages", { ...data, body: "On my way" });
-    assert.equal((await driver("messages"))[1].body, "On my way");
+    assert.equal((await driver("messages")).at(-1).body, "On my way");
     await admin("messages", undefined, 403);
     await admin("messages", data, 403);
     await admin("ai", { task: "quick", text: "Test" }, 403);
@@ -156,6 +203,7 @@ test("Shop moderation, roles and private conversations", async () => {
     await owner("messages", { ...bill, kind: "estimate" });
     await owner("messages", bill);
     await driver("messages", { ...data, kind: "status", body: "Resolved" });
+    await owner("messages/live", live, 403);
     const log = await driver("messages");
     assert.equal(log.at(-2).details.total, 15550);
     assert.equal(log.at(-1).body, "Resolved");
@@ -176,14 +224,23 @@ test("Shop moderation, roles and private conversations", async () => {
     await admin("status", { id: another.id, status: "approved" });
     assert.ok(!(await owner("shops")).some((s) => s.id === another.id));
     const request = {
-      ...data,
+      ...service,
       shop: another.id,
-      kind: "request",
-      body: "Need a battery",
+      issues: ["Battery issue"],
     };
     await driver("messages", request);
     assert.equal((await second("messages"))[0].kind, "request");
-    await second("messages", request, 400);
+    await second("messages", request, 403);
+    const requestId = (await second("messages"))[0].id;
+    await second("messages", {
+      ...request,
+      kind: "declined",
+      requestId,
+      reason: "Fully booked",
+    });
+    assert.match((await driver("messages")).at(-1).body, /Fully booked/);
+    await driver("messages", { ...data, shop: another.id }, 403);
+    await driver("messages", request);
     assert.ok(!(await owner("messages")).some((m) => m.shop === another.id));
     const ticket = await driver("tickets", { issue: "Need support" });
     await owner("tickets", { id: ticket.id, status: "Resolved" }, 403);

@@ -1,3 +1,42 @@
+import { Socket, isIPv4 } from "node:net";
+import { lookup } from "node:dns";
+function neonStream() {
+  const socket = new Socket();
+  socket.connect = function (port, host) {
+    return Socket.prototype.connect.call(this, {
+      port,
+      host,
+      lookup(name, options, done) {
+        lookup(name, options, (error, address, family) => {
+          if (
+            !error ||
+            !["ENOTFOUND", "EAI_AGAIN"].includes(error.code) ||
+            !name.endsWith(".neon.tech")
+          )
+            return done(error, address, family);
+          fetch(
+            "https://dns.google/resolve?type=A&name=" +
+              encodeURIComponent(name),
+            { signal: AbortSignal.timeout(5000) },
+          )
+            .then((r) => r.json())
+            .then(
+              (result) => {
+                const records = (result.Answer || [])
+                  .filter((a) => a.type === 1 && isIPv4(a.data))
+                  .map((a) => ({ address: a.data, family: 4 }));
+                if (!records.length) return done(error);
+                if (options.all) return done(null, records);
+                done(null, records[0].address, 4);
+              },
+              () => done(error),
+            );
+        });
+      },
+    });
+  };
+  return socket;
+}
 import tls from "node:tls";
 import { OAuth2Client } from "google-auth-library";
 import { mailEnabled, sosRoute } from "./sos-route.js";
@@ -8,14 +47,16 @@ import bcrypt from "bcryptjs";
 import { randomBytes, createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { seed } from "./seed.js";
-import { services, vehicles } from "./src/data.js";
+import { shopErrors } from "./src/data.js";
 
 // Include Windows trust roots when fetching Google's public signing keys.
 if (process.platform === "win32" && tls.setDefaultCACertificates) {
-  tls.setDefaultCACertificates([...new Set([
-    ...tls.getCACertificates("default"),
-    ...tls.getCACertificates("system"),
-  ])]);
+  tls.setDefaultCACertificates([
+    ...new Set([
+      ...tls.getCACertificates("default"),
+      ...tls.getCACertificates("system"),
+    ]),
+  ]);
 }
 
 const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
@@ -34,6 +75,11 @@ const db = demo
         "sslmode=require",
         "sslmode=verify-full",
       ),
+      ...(local &&
+      process.platform === "win32" &&
+      new URL(process.env.DATABASE_URL).hostname.endsWith(".neon.tech")
+        ? { stream: neonStream }
+        : {}),
       enableChannelBinding: true,
       connectionTimeoutMillis: 15000,
     });
@@ -179,8 +225,11 @@ api.post("/auth", async (req, res) => {
     return reject(res, "Please try again in a minute", 429);
   attempts.set(ip, [...recent, now]);
   if (clientId) {
-    const { credential, role } = req.body || {};
-    if (typeof credential !== "string" || !["driver", "owner"].includes(role))
+    const { credential, role, register } = req.body || {};
+    if (
+      typeof credential !== "string" ||
+      (register === true && !["driver", "owner"].includes(role))
+    )
       return reject(res, "Use Google to sign in", 401);
     let claims;
     try {
@@ -190,9 +239,15 @@ api.post("/auth", async (req, res) => {
       });
       claims = ticket.getPayload();
     } catch (error) {
-      if (error.message?.includes("Failed to retrieve verification certificates")) {
+      if (
+        error.message?.includes("Failed to retrieve verification certificates")
+      ) {
         console.warn("Google certificate retrieval failed", error.code);
-        return reject(res, "Cannot reach Google for verification. Please retry shortly.", 503);
+        return reject(
+          res,
+          "Cannot reach Google for verification. Please retry shortly.",
+          503,
+        );
       }
       return reject(res, "Google sign-in failed. Please try again.", 401);
     }
@@ -211,15 +266,27 @@ api.post("/auth", async (req, res) => {
           "Please use a Gmail or Google Workspace account.",
           403,
         );
-      [user] = await query(
-        "insert into users(name,email,role,google_sub) values($1,$2,$3,$4) on conflict(email) do update set google_sub=excluded.google_sub,hash=null where (users.google_sub is null or users.google_sub=excluded.google_sub) and not users.disabled returning id,disabled",
-        [
-          (claims.name || email.split("@")[0]).slice(0, 80),
-          email,
-          role,
-          claims.sub,
-        ],
-      );
+      if (register !== true) {
+        [user] = await query(
+          "update users set google_sub=$1,hash=null where email=$2 and (google_sub is null or google_sub=$1) and not disabled returning id,disabled",
+          [claims.sub, email],
+        );
+        if (!user)
+          return reject(
+            res,
+            "No matching account available. If you are new, select the new user option.",
+            404,
+          );
+      } else
+        [user] = await query(
+          "insert into users(name,email,role,google_sub) values($1,$2,$3,$4) on conflict(email) do update set google_sub=excluded.google_sub,hash=null where (users.google_sub is null or users.google_sub=excluded.google_sub) and not users.disabled returning id,disabled",
+          [
+            (claims.name || email.split("@")[0]).slice(0, 80),
+            email,
+            role,
+            claims.sub,
+          ],
+        );
     }
     if (!user || user.disabled)
       return reject(res, "This account is unavailable", 403);
@@ -417,21 +484,8 @@ api.post("/shops", async ({ body: b, user: u }, res) => {
   if (!admin && u.role !== "owner")
     return reject(res, "Mechanic access required", 403);
   const { id, name, address, phone, hours, lat, lng, open } = b;
-  const valid = (a, allowed) =>
-    Array.isArray(a) && a.length && a.every((v) => allowed.includes(v));
-  if (
-    ![name, address, hours, phone].every(
-      (s) => typeof s === "string" && s.trim() && s.length <= 140,
-    ) ||
-    !/^\+?\d{7,15}$/.test(phone) ||
-    !Number.isFinite(lat) ||
-    Math.abs(lat) > 90 ||
-    !Number.isFinite(lng) ||
-    Math.abs(lng) > 180 ||
-    !valid(b.services, services) ||
-    !valid(b.vehicles, vehicles)
-  )
-    return reject(res, "Check shop fields, coordinates, services and vehicles");
+  const errors = shopErrors(b);
+  if (Object.keys(errors).length) return reject(res, Object.values(errors)[0]);
   const info = JSON.stringify({
     name,
     address,
@@ -490,6 +544,14 @@ api.post("/status", async ({ user: u, body: { id, status, open } }, res) => {
 await helpRoutes(api, query, reject, production);
 api.use((req, res) => reject(res, "Not found", 404));
 app.use((err, req, res, next) => {
+  if (
+    ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ETIMEDOUT"].includes(err.code)
+  )
+    return reject(
+      res,
+      "Cannot reach the database. Please try again shortly.",
+      503,
+    );
   console.error(err.message);
   reject(res, "Request failed", err.status || 500);
 });

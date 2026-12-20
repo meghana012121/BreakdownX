@@ -1,6 +1,6 @@
 import multer from "multer";
 import sharp from "sharp";
-import { services, vehicles } from "./src/data.js";
+import { services, vehicles, conditions } from "./src/data.js";
 import { loadStations } from "./stations.js";
 const limits = new Map();
 function limited(key, max) {
@@ -276,6 +276,63 @@ export async function helpRoutes(api, query, reject, production) {
     res.json({});
   });
   api.post("/ai", ({ user, body }, res) => ai(user, body, res, reject, query));
+  await query(
+    "create unique index if not exists service_transition on messages(shop,driver,mechanic,(details->>'previous')) where kind in ('request','approved','declined') and details ? 'previous'",
+  );
+  await query(
+    "create unique index if not exists visit_confirmation on messages(sender,(details->>'approval')) where kind='visit_confirm'",
+  );
+  const fixes = new Map();
+  function forget(key) {
+    clearTimeout(fixes.get(key)?.timer);
+    fixes.delete(key);
+  }
+  api.post("/messages/live", async ({ user, body }, res) => {
+    const { approval, point, stop } = body || {};
+    if (!Number.isInteger(approval)) return reject(res, "Select a booking.");
+    const key = approval + ":" + user.id;
+    if (stop) {
+      forget(key);
+      return res.json({});
+    }
+    if (
+      point !== undefined &&
+      (!Number.isFinite(point?.lat) ||
+        Math.abs(point.lat) > 90 ||
+        !Number.isFinite(point?.lng) ||
+        Math.abs(point.lng) > 180)
+    )
+      return reject(res, "Invalid location.");
+    const [visit] = await query(
+      `select a.driver,a.mechanic from messages a
+      join shops s on s.id=a.shop and s.owner=a.mechanic and s.status='approved'
+      join users d on d.id=a.driver and d.role='driver' and not d.disabled
+      join users o on o.id=a.mechanic and o.role='owner' and not o.disabled
+      where a.id=$1 and a.kind='approved' and $2 in (a.driver,a.mechanic)
+      and (not $3 or not (s.info ? 'demo'))
+      and (select count(distinct m.sender) from messages m where m.kind='visit_confirm'
+        and m.details->>'approval'=a.id::text and m.sender in(a.driver,a.mechanic))=2
+      and not exists(select 1 from messages m where m.shop=a.shop and m.driver=a.driver and m.id>a.id and
+        (m.kind in ('request','visit_end') or (m.kind='status' and m.body='Resolved')))`,
+      [approval, user.id, production],
+    );
+    if (!visit)
+      return reject(res, "Both parties must confirm an active visit.", 403);
+    if (point) {
+      forget(key);
+      fixes.set(key, {
+        lat: point.lat,
+        lng: point.lng,
+        timer: setTimeout(() => forget(key), 30000).unref(),
+      });
+    }
+    const peer = fixes.get(
+      approval +
+        ":" +
+        (user.id === visit.driver ? visit.mechanic : visit.driver),
+    );
+    res.json({ peer: peer ? { lat: peer.lat, lng: peer.lng } : null });
+  });
   api.post("/messages/read", async ({ user, body }, res) => {
     if (!Number.isInteger(body?.id)) return reject(res, "Invalid message");
     await query(
@@ -290,7 +347,7 @@ export async function helpRoutes(api, query, reject, production) {
   api.get("/messages", async ({ user: u }, res) => {
     res.json(
       await query(
-        `select m.id,(m.sender<>$1 and m.read_at is not null) as seen,m.shop,m.driver,m.sender,m.body,m.created,m.kind,m.details,m.mechanic,s.info->>'name' as title,d.name as contact from messages m join shops s on s.id=m.shop join users d on d.id=m.driver where ((m.driver=$1 and $3) or (m.mechanic=$1 and s.owner=$1 and not $3)) and (not $2 or not (s.info ? 'demo')) order by m.id`,
+        `select m.id,(m.sender<>$1 and m.read_at is not null) as seen,m.shop,m.driver,m.sender,m.body,m.created,m.kind,m.details,m.mechanic,(s.owner=m.mechanic) as current_owner,s.info->>'name' as title,d.name as contact from messages m join shops s on s.id=m.shop join users d on d.id=m.driver where ((m.driver=$1 and $3) or (m.mechanic=$1 and s.owner=$1 and not $3)) and (not $2 or not (s.info ? 'demo')) order by m.id`,
         [u.id, production, u.role === "driver"],
       ),
     );
@@ -368,7 +425,91 @@ export async function helpRoutes(api, query, reject, production) {
       let body = b.body,
         details = null;
       let photo = null;
-      if (kind === "photo") {
+      const [last] = await query(
+        "select id,kind from messages where shop=$1 and driver=$2 and mechanic=$3 order by id desc limit 1",
+        [shop, driver, s.owner],
+      );
+      const [step] = await query(
+        "select id,kind from messages where shop=$1 and driver=$2 and mechanic=$3 and kind in ('request','approved','declined') and details ? 'previous' order by id desc limit 1",
+        [shop, driver, s.owner],
+      );
+      if (kind === "request") {
+        if (owner) return reject(res, "Only drivers may request service", 403);
+        if (step?.kind === "request")
+          return reject(res, "A request is already pending.", 409);
+        const { vehicle, issues, location, notes = "" } = b;
+        if (!s.info.vehicles.includes(vehicle))
+          return reject(res, "Select a vehicle this shop services.");
+        if (
+          !Array.isArray(issues) ||
+          !issues.length ||
+          issues.length > conditions.length ||
+          issues.some((i) => !conditions.includes(i))
+        )
+          return reject(res, "Select a vehicle condition.");
+        if (
+          typeof notes !== "string" ||
+          notes.length > 500 ||
+          (issues.includes("Other") && !notes.trim())
+        )
+          return reject(res, "Describe the issue in up to 500 characters.");
+        if (
+          !Number.isFinite(location?.lat) ||
+          Math.abs(location.lat) > 90 ||
+          !Number.isFinite(location?.lng) ||
+          Math.abs(location.lng) > 180
+        )
+          return reject(res, "Share your current location to send a request.");
+        details = {
+          previous: step?.id || 0,
+          vehicle,
+          issues,
+          notes: notes.trim(),
+          location: { lat: location.lat, lng: location.lng },
+        };
+        body =
+          vehicle +
+          " - " +
+          issues.join(", ") +
+          (notes.trim() ? " / " + notes.trim() : "");
+      } else if (["approved", "declined"].includes(kind)) {
+        if (!owner)
+          return reject(res, "Only the assigned mechanic can decide.", 403);
+        if (step?.kind !== "request" || step.id !== b.requestId)
+          return reject(res, "This request is no longer pending.", 409);
+        if (
+          typeof (b.reason ?? "") !== "string" ||
+          (b.reason || "").length > 240
+        )
+          return reject(res, "Use up to 240 characters for the reason.");
+        details = { previous: step.id };
+        body =
+          kind === "approved"
+            ? "Request approved"
+            : "Request declined" +
+              (b.reason?.trim() ? " - " + b.reason.trim() : "");
+      } else if (!last || (step && step.kind !== "approved"))
+        return reject(
+          res,
+          "Service approval is required before chatting.",
+          403,
+        );
+      else if (kind === "visit_confirm" || kind === "visit_end") {
+        if (step?.kind !== "approved" || b.approval !== step.id)
+          return reject(res, "Select an approved request.", 409);
+        const [ended] = await query(
+          "select id from messages where shop=$1 and driver=$2 and id>$3 and (kind='visit_end' or (kind='status' and body='Resolved')) limit 1",
+          [shop, driver, step.id],
+        );
+        if (ended)
+          return reject(res, "This visit has ended. Send a new request.", 409);
+        details = { approval: step.id };
+        body =
+          (owner ? "Mechanic" : "Driver") +
+          (kind === "visit_confirm"
+            ? " confirmed the visit"
+            : " ended the visit");
+      } else if (kind === "photo") {
         if (!file || typeof body !== "string" || body.length > 1000)
           return reject(res, "Check your photo and caption.");
         try {
@@ -436,16 +577,36 @@ export async function helpRoutes(api, query, reject, production) {
           " · ₹" +
           (total / 100).toFixed(2);
       } else if (
-        (kind !== "text" && (kind !== "request" || owner)) ||
+        kind !== "text" ||
         typeof body !== "string" ||
         !body.trim() ||
         body.length > 1000
       )
         return reject(res, "Enter a message up to 1000 characters");
       const [row] = await query(
-        `insert into messages(shop,driver,sender,body,kind,details,mechanic,photo) select id,$2,$3,$4,$5,$6,owner,$8 from shops where id=$1 and owner=$7 and status='approved' returning id`,
-        [shop, driver, u.id, body.trim(), kind, details, s.owner, photo],
+        `insert into messages(shop,driver,sender,body,kind,details,mechanic,photo) select id,$2,$3,$4,$5,$6,owner,$8 from shops where id=$1 and owner=$7 and status='approved' and coalesce((select max(id) from messages where shop=$1 and driver=$2 and mechanic=$7 and kind in ('request','approved','declined') and details ? 'previous'),0)=$9 on conflict do nothing returning id`,
+        [
+          shop,
+          driver,
+          u.id,
+          body.trim(),
+          kind,
+          details,
+          s.owner,
+          photo,
+          step?.id || 0,
+        ],
       );
+      if (
+        row &&
+        step &&
+        (kind === "visit_end" ||
+          kind === "request" ||
+          (kind === "status" && body === "Resolved"))
+      ) {
+        forget(step.id + ":" + driver);
+        forget(step.id + ":" + s.owner);
+      }
       return row
         ? res.json(row)
         : reject(res, "Shop changed. Refresh and try again.", 409);

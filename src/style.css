@@ -1673,3 +1673,762 @@ dialog {
   margin-top: 12px;
   font-size: 13px;
 }
+dialog.authCard {
+  width: min(92vw, 430px);
+  border-radius: 26px;
+  box-shadow: 0 22px 80px #08183138;
+}
+.authCard .sheet {
+  padding: 30px clamp(18px, 5vw, 32px) 34px;
+  gap: 21px;
+  background:
+    radial-gradient(ellipse 86% 160px at 50% 0%, var(--banner), transparent),
+    var(--surface);
+}
+.authCard .sheet > .row:first-child {
+  justify-content: center;
+  position: relative;
+}
+.authCard .row > .plain {
+  position: absolute;
+  right: -7px;
+  top: -12px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.authCard h2 {
+  display: grid;
+  justify-items: center;
+  gap: 15px;
+  font-size: 27px;
+  letter-spacing: -0.045em;
+  margin: 0;
+}
+.authMark {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #528bff, #1547ca);
+  color: white;
+  box-shadow: 0 6px 18px #295fe533;
+}
+.authMark svg {
+  width: 27px;
+  height: 27px;
+}
+.authSwitch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: light-dark(#edf1f8, #0b1524);
+  padding: 4px;
+  border-radius: 15px;
+}
+.authSwitch button {
+  height: 40px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  padding: 0 4px;
+  border-radius: 12px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.authSwitch button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--blue);
+  box-shadow: 0 2px 7px #12244417;
+}
+.authSwitch button:hover {
+  color: var(--blue);
+}
+.authCard .authHint,
+.authCard .rolePicker legend {
+  text-align: center;
+  display: block;
+  width: 100%;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.authCard .authHint {
+  margin: 0;
+}
+.authCard .rolePicker label {
+  padding-inline: 4px;
+}
+.authCard .rolePicker strong {
+  font-size: 15px;
+}
+.authCard .rolePicker label:has(:checked) strong {
+  color: var(--blue);
+}
+.authCard .sheet > small {
+  text-align: center;
+}
+
+.shopEditor,
+.requestForm {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.shopEditor h2,
+.requestForm h2 {
+  font-size: 25px;
+  letter-spacing: -0.04em;
+  margin: 0;
+}
+.shopEditor h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+  margin: 4px 0 0;
+}
+.shopEditor h3 svg {
+  color: var(--blue);
+}
+.shopEditor .fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.shopEditor .fields > * {
+  min-width: 0;
+}
+.shopEditor input,
+.requestForm select,
+.requestForm textarea,
+.decision input,
+.phoneLine select {
+  width: 100%;
+  min-width: 0;
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+}
+.shopEditor .phoneLine {
+  display: grid;
+  grid-template-columns: minmax(98px, 36%) 1fr;
+  gap: 8px;
+  margin-top: 9px;
+}
+.shopEditor .phoneLine input,
+.shopEditor .phoneLine select {
+  margin: 0;
+  height: 46px;
+}
+.shopEditor .phoneLine select {
+  padding-inline: 7px;
+}
+.shopEditor .error {
+  display: block;
+  margin-top: 6px;
+  font-weight: 500;
+}
+.shopEditor [aria-invalid="true"] {
+  border-color: #db5264;
+}
+.shopEditor .choices,
+.requestForm .choices,
+.decision .choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.shopEditor .choices button,
+.requestForm .choices button {
+  height: auto;
+  min-height: 37px;
+  padding: 8px 13px;
+  border-radius: 22px;
+  font-size: 13px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.shopEditor button[aria-pressed="true"]:not(.switch),
+.requestForm .choices button.selected {
+  color: var(--blue);
+  background: var(--banner);
+  border-color: var(--blue);
+}
+.shopEditor .otherVehicle {
+  align-self: flex-start;
+  color: var(--blue);
+}
+.shopEditor > .primary,
+.requestForm > .primary {
+  min-height: 46px;
+}
+.room .requestForm {
+  flex: 1;
+  overflow: auto;
+  align-items: stretch;
+  padding: clamp(16px, 3vw, 32px);
+  width: 100%;
+  max-width: 710px;
+  margin: auto;
+}
+.requestForm > * {
+  flex: none;
+}
+.requestForm label,
+.requestForm legend {
+  font-weight: 650;
+  font-size: 14px;
+}
+.requestForm select,
+.requestForm textarea {
+  margin-top: 8px;
+  display: block;
+  resize: vertical;
+}
+.requestForm fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.requestForm legend {
+  margin-bottom: 10px;
+}
+.requestLocation,
+.decision {
+  display: grid;
+  gap: 10px;
+  background: var(--banner);
+  padding: 16px;
+  border-radius: 16px;
+}
+.requestLocation button {
+  justify-self: start;
+  color: var(--blue);
+}
+.requestLocation small,
+.decision small {
+  line-height: 1.5;
+}
+.room .decision {
+  margin: 10px 14px 14px;
+  max-height: 46%;
+  overflow: auto;
+  flex: none;
+}
+.decision .declineRequest {
+  background: #b92340;
+  color: white;
+}
+.requestSummary {
+  display: grid;
+  gap: 7px;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.requestSummary a {
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--blue);
+  padding: 8px;
+  justify-content: center;
+}
+@media (max-width: 680px) {
+  .management .shopEditor .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .shopHome .shopEditor {
+    padding: 14px;
+  }
+  .shopEditor .choices button,
+  .requestForm .choices button {
+    padding: 8px 10px;
+  }
+  .shopEditor input,
+  .requestForm textarea,
+  .requestForm select {
+    font-size: 16px;
+  }
+  .requestForm .row {
+    flex-wrap: wrap;
+  }
+}
+
+.scheduleBox {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  background: var(--banner);
+  border-radius: 16px;
+  min-width: 0;
+}
+.timeRange {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.timeRange label {
+  min-width: 0;
+}
+.shopEditor .timeRange select,
+.shopEditor .timeRange input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 7px;
+  padding: 8px;
+  height: 44px;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.scheduleBox .switch {
+  justify-self: start;
+  font-size: 13px;
+  padding: 0;
+  background: transparent;
+  border: none;
+}
+.scheduleBox output {
+  font-weight: 600;
+  color: var(--blue);
+  font-size: 14px;
+}
+@media (max-width: 420px) {
+  .scheduleBox {
+    padding: 10px;
+  }
+  .timeRange {
+    gap: 7px;
+  }
+  .shopEditor .timeRange input {
+    font-size: 13px;
+    padding: 4px;
+  }
+}
+
+.sessionCheck {
+  min-height: 100dvh;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 16px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+body:has(.guestBar) {
+  background: #021533;
+  min-height: 100dvh;
+  padding: 0;
+}
+.guestBar,
+.welcome {
+  --ink: #fcfdff;
+  --soft: #c6d5eb;
+  --accent: #6ebcff;
+  --head: clamp(80px, 7vw, 114px);
+  color: var(--ink);
+}
+.guestBar {
+  position: relative;
+  z-index: 2;
+  background: transparent;
+  border: 0;
+}
+.guestBar .bar,
+.welcomeHero {
+  width: min(86%, 1500px);
+  margin: auto;
+}
+.guestBar .bar {
+  height: var(--head);
+  gap: 24px;
+  display: flex;
+  justify-content: space-between;
+}
+.guestBar .brand {
+  font-size: clamp(24px, 2vw, 35px);
+  letter-spacing: -0.045em;
+  color: inherit;
+}
+.guestBar .brand span:last-child {
+  color: inherit;
+}
+.guestBar .brand span:first-child {
+  border-radius: 12px;
+  transform: none;
+  background: linear-gradient(145deg, #258cff, #0044dd 65%, #159eff);
+  box-shadow: 0 0 30px #1680ff57;
+  margin-right: 14px;
+}
+.guestLinks {
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 2.8vw, 50px);
+}
+.guestLinks button,
+.guestBar .theme-toggle {
+  background: none;
+  border: 0;
+  color: inherit;
+  box-shadow: none;
+}
+.guestLinks button {
+  position: relative;
+  font-size: clamp(14px, 1.08vw, 19px);
+  font-weight: 500;
+  padding: 0;
+  height: 46px;
+  white-space: nowrap;
+}
+.guestLinks button:is(:hover, [aria-current]) {
+  color: var(--accent);
+}
+.guestLinks button[aria-current]:after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #229bff;
+}
+.guestBar .account-actions {
+  gap: clamp(10px, 1.4vw, 23px);
+}
+.guestBar .login,
+.guestBar .sosButton {
+  height: clamp(40px, 3vw, 50px);
+  width: auto;
+  padding: 0 18px;
+  border-radius: 30px;
+  font-size: clamp(14px, 1.05vw, 18px);
+}
+.guestBar .account-actions .login span {
+  position: static;
+  clip-path: none;
+  width: auto;
+  height: auto;
+}
+.guestBar .sosButton {
+  background: #b90e20;
+}
+.guestBar .sosButton:before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: white;
+}
+.guestBar .theme-toggle svg {
+  width: 25px;
+  height: 25px;
+}
+.guestBar .theme-toggle .night-mode,
+.guestLight .theme-toggle .day-mode {
+  display: none;
+}
+.guestBar:not(.guestLight) .theme-toggle .day-mode,
+.guestLight .theme-toggle .night-mode {
+  display: flex;
+}
+.welcome {
+  background:
+    radial-gradient(ellipse at 98% 35%, #174993 0, transparent 42%),
+    linear-gradient(155deg, #00112a 58%, #062e6b);
+  min-height: 100svh;
+  margin-top: calc(-1 * var(--head));
+  padding-top: var(--head);
+  overflow: hidden;
+  position: relative;
+  isolation: isolate;
+}
+.guestWaves {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+}
+.welcomeHero {
+  display: grid;
+  grid-template-columns: 48% 49%;
+  gap: 3%;
+  min-height: calc(100svh - var(--head));
+  align-items: center;
+  padding: 4vh 0 8vh;
+}
+.welcomeCopy {
+  z-index: 1;
+  min-width: 0;
+}
+.welcomeTag {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--accent);
+  font-size: clamp(12px, 1.05vw, 18px);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-weight: 650;
+}
+.welcomeTag svg {
+  width: 1.65em;
+  height: 1.65em;
+  color: #369cff;
+}
+.welcomeTag:after {
+  content: "";
+  height: 1px;
+  width: 24%;
+  background: linear-gradient(90deg, #389cff99, transparent);
+}
+.welcome h1 {
+  display: block;
+  letter-spacing: -0.06em;
+  line-height: 1.04;
+  font-size: min(6.65vw, 115px);
+  margin: clamp(24px, 2vw, 40px) 0;
+  color: inherit;
+  font-weight: 750;
+}
+.welcome em {
+  font:
+    italic bold 1.19em/1 Georgia,
+    serif;
+  letter-spacing: -0.055em;
+  background: linear-gradient(
+    160deg,
+    #2891fe 12%,
+    #b8efff 48%,
+    #297df5 75%,
+    #9ce7ff
+  );
+  background-clip: text;
+  color: transparent;
+}
+.welcome p {
+  display: block;
+  font-size: clamp(17px, 1.55vw, 27px);
+  line-height: 1.48;
+  letter-spacing: -0.018em;
+  color: var(--soft);
+  margin: 0;
+  max-width: 36vw;
+}
+.welcome .primary,
+.guestBar .login {
+  background: linear-gradient(165deg, #378aff, #0063ed 55%, #003dcc);
+  box-shadow:
+    inset 0 1px 1px #ffffff50,
+    0 7px 26px #001c6530;
+  border: none;
+  color: white;
+}
+.welcome .primary {
+  margin-top: clamp(26px, 2.8vw, 50px);
+  height: clamp(54px, 4.45vw, 78px);
+  border-radius: 50px;
+  font-size: clamp(17px, 1.45vw, 25px);
+  padding: 0 1.6em;
+  gap: 1.15em;
+}
+.welcome .primary svg {
+  width: 1.3em;
+  height: 1.3em;
+}
+.welcome .primary:hover,
+.guestBar .login:hover {
+  filter: brightness(1.13);
+}
+.roadScene {
+  position: relative;
+  perspective: 1400px;
+}
+.photoFrame,
+.roadScene:before,
+.roadScene:after {
+  border-radius: clamp(22px, 3.3vw, 58px);
+  transform: perspective(90vw) rotateY(-13deg) skewX(-7deg);
+  border: 1px solid #9ad1ff70;
+}
+.roadScene:before,
+.roadScene:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(130deg, #0079ff20, #489aff40);
+  transform: rotate(6deg) skewX(-6deg);
+  box-shadow: inset 0 0 32px #409bff4d;
+}
+.roadScene:after {
+  transform: translate(-3%, -5%) rotate(-6deg) skewX(-10deg);
+  z-index: -1;
+  opacity: 0.55;
+}
+.photoFrame {
+  overflow: hidden;
+  aspect-ratio: 1.38;
+  box-shadow: 0 24px 60px #000b2659;
+}
+.photoFrame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: skewX(7deg) scale(1.12);
+}
+.guestLight,
+.guestLight + .welcome {
+  --ink: #09234b;
+  --soft: #384f70;
+  --accent: #095ecd;
+}
+.guestLight + .welcome {
+  background: linear-gradient(130deg, #f9fcff, #d6eaff);
+}
+.guestLight + .welcome .guestWaves {
+  opacity: 0.065;
+}
+.guestLight + .welcome em {
+  background: linear-gradient(130deg, #0056c9, #278bed);
+  background-clip: text;
+}
+@media (max-width: 1160px) {
+  .guestBar .bar,
+  .welcomeHero {
+    width: 92%;
+  }
+  .guestBar .bar {
+    gap: 12px;
+  }
+  .guestLinks {
+    gap: 16px;
+  }
+  .guestBar .login,
+  .guestBar .sosButton {
+    padding: 0 12px;
+  }
+  .guestBar .account-actions {
+    gap: 7px;
+  }
+}
+@media (max-width: 960px) {
+  .guestBar,
+  .welcome {
+    --head: 114px;
+  }
+  .guestBar .bar {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: 66px 46px;
+    gap: 0;
+  }
+  .guestLinks {
+    grid-row: 2;
+    grid-column: 1/-1;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .guestLinks button {
+    font-size: clamp(11px, 2.8vw, 14px);
+    height: 40px;
+  }
+  .welcomeHero {
+    grid-template-columns: 1fr;
+    gap: 44px;
+    max-width: 620px;
+    padding: 44px 0 65px;
+    text-align: center;
+  }
+  .welcomeTag,
+  .welcome .primary {
+    justify-content: center;
+    margin-inline: auto;
+  }
+  .welcomeTag:after {
+    display: none;
+  }
+  .welcome h1 {
+    font-size: clamp(42px, 12vw, 80px);
+    margin: 18px 0;
+  }
+  .welcome p {
+    margin: auto;
+    max-width: 480px;
+    font-size: clamp(16px, 3vw, 20px);
+  }
+  .roadScene {
+    width: 85%;
+    margin: auto;
+  }
+  .photoFrame {
+    transform: rotate(-3deg) skewX(-5deg);
+  }
+}
+@media (max-width: 540px) {
+  .guestBar .brand {
+    font-size: 20px;
+  }
+  .guestBar .brand span:first-child {
+    width: 32px;
+    height: 32px;
+    margin-right: 7px;
+  }
+  .guestBar .account-actions .login,
+  .guestBar .account-actions .sosButton {
+    font-size: 13px;
+    padding: 0 11px;
+    height: 36px;
+    gap: 5px;
+  }
+  .guestBar .login svg,
+  .guestBar .sosButton:before {
+    display: none;
+  }
+  .guestBar .theme-toggle {
+    width: 30px;
+  }
+  .guestBar .account-actions {
+    gap: 5px;
+  }
+  .guestLinks {
+    gap: 4px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .welcomeCopy,
+  .roadScene {
+    animation: guestEnter 0.5s ease-out both;
+  }
+  .roadScene {
+    animation:
+      guestEnter 0.7s ease-out,
+      guestFloat 7s 1s ease-in-out infinite;
+  }
+}
+@keyframes guestEnter {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes guestFloat {
+  50% {
+    translate: 0 -6px;
+  }
+}

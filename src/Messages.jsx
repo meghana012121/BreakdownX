@@ -1,9 +1,10 @@
+import L from "leaflet";
+import { conditions } from "./data";
 import { ChatPhoto, PhotoPreview, preparePhoto } from "./ChatPhoto";
 import React, { useState, useEffect, useRef } from "react";
 import {
   ImagePlus,
   ArrowLeft,
-  ChevronRight,
   MessageCircle,
   Send,
   MapPin,
@@ -21,7 +22,6 @@ import {
   ClipboardList,
 } from "lucide-react";
 import "./messages.css";
-import { AIIcon, ChatWithAI } from "./AIChat";
 import { phrases, starterTranslation } from "./phrases";
 
 const money = (paise) =>
@@ -36,7 +36,22 @@ const date = (iso) =>
     minute: "2-digit",
   });
 const same = (a, b) => a.shop === b.shop && a.driver === b.driver;
+const transition = (events) =>
+  events.findLast(
+    (m) =>
+      m.current_owner !== false &&
+      ["request", "approved", "declined"].includes(m.kind) &&
+      m.details?.previous != null,
+  );
 const stateOf = (events) => {
+  const step = transition(events);
+  if (step?.kind === "request") return "Pending";
+  if (step?.kind === "declined") return "Declined";
+  if (
+    step?.kind === "approved" &&
+    !events.some((m) => m.id > step.id && m.kind === "status")
+  )
+    return "Approved";
   const last = events.findLast((m) => m.kind === "status");
   return last?.body === "Resolved" && events.at(-1) !== last
     ? "Open"
@@ -427,6 +442,358 @@ function ReadLanguage({ reading, ai }) {
   );
 }
 
+function RequestForm({ shop, initial, send, busy, error, back }) {
+  const [vehicle, pick] = useState(
+    shop.vehicles.length === 1 ? shop.vehicles[0] : "",
+  );
+  const [issues, change] = useState([]),
+    [notes, write] = useState((initial || "").slice(0, 500));
+  const [location, share] = useState(null),
+    [finding, wait] = useState(false),
+    [warning, warn] = useState("");
+  function gps() {
+    warn("");
+    share(null);
+    if (!navigator.geolocation)
+      return warn(
+        "Location is unavailable. Use a browser with location access.",
+      );
+    wait(true);
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        share({ lat: coords.latitude, lng: coords.longitude });
+        wait(false);
+      },
+      () => {
+        wait(false);
+        warn(
+          "Allow location access in your browser and try again. Your location is required.",
+        );
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+    );
+  }
+  return (
+    <form
+      className="requestForm"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!vehicle) return warn("Select your vehicle.");
+        if (!issues.length) return warn("Select at least one condition.");
+        if (issues.includes("Other") && !notes.trim())
+          return warn("Tell the mechanic what happened.");
+        if (!location) return warn("Add your current location before sending.");
+        warn("");
+        send({ kind: "request", vehicle, issues, notes, location });
+      }}
+    >
+      <div className="row">
+        <button type="button" className="plain" onClick={back}>
+          <ArrowLeft />
+          Back
+        </button>
+        <small>{shop.name}</small>
+      </div>
+      <h2>Request service</h2>
+      <label>
+        Vehicle
+        <select value={vehicle} onChange={(e) => pick(e.target.value)}>
+          <option value="">Choose your vehicle</option>
+          {shop.vehicles.map((v) => (
+            <option key={v}>{v}</option>
+          ))}
+        </select>
+      </label>
+      <fieldset>
+        <legend>What happened?</legend>
+        <div className="choices">
+          {conditions.map((c) => (
+            <button
+              type="button"
+              key={c}
+              aria-pressed={issues.includes(c)}
+              className={issues.includes(c) ? "selected" : ""}
+              onClick={() =>
+                change(
+                  issues.includes(c)
+                    ? issues.filter((v) => v !== c)
+                    : [...issues, c],
+                )
+              }
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <label>
+        {issues.includes("Other")
+          ? "Describe the problem"
+          : "More details (optional)"}
+        <textarea
+          rows={2}
+          maxLength={500}
+          placeholder="What did you notice?"
+          value={notes}
+          onChange={(e) => write(e.target.value)}
+        />
+      </label>
+      <div className="requestLocation">
+        <button type="button" disabled={finding || busy} onClick={gps}>
+          <MapPin />
+          {finding
+            ? "Locating..."
+            : location
+              ? "Refresh location"
+              : "Use my location"}
+        </button>
+        <small>
+          {location ? "Location ready. " : "Location required. "}Sending shares
+          this location with {shop.name}. Chat opens after approval.
+        </small>
+      </div>
+      {(warning || error) && (
+        <small role="alert" className="error">
+          {warning || error}
+        </small>
+      )}
+      <button className="primary" disabled={busy || finding}>
+        <Send />
+        {busy ? "Sending..." : "Send request"}
+      </button>
+    </form>
+  );
+}
+
+function VisitMap({ mine, peer, driver }) {
+  const node = useRef(),
+    map = useRef();
+  useEffect(() => {
+    const m = (map.current = L.map(node.current, {
+      scrollWheelZoom: false,
+      zoomControl: false,
+      attributionControl: false,
+    }));
+    L.control.attribution({ prefix: false }).addTo(m);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution:
+        '<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+      maxZoom: 18,
+    }).addTo(m);
+    return () => m.remove();
+  }, []);
+  useEffect(() => {
+    const m = map.current,
+      group = L.featureGroup().addTo(m);
+    [mine, peer].forEach((p, i) => {
+      if (!p) return;
+      const isDriver = i ? !driver : driver;
+      L.circleMarker(p, {
+        radius: 8,
+        color: "white",
+        weight: 3,
+        fillColor: isDriver ? "#2057e8" : "#09875f",
+        fillOpacity: 1,
+      })
+        .bindTooltip(isDriver ? "Driver" : "Mechanic", {
+          permanent: true,
+          direction: i ? "right" : "left",
+        })
+        .addTo(group);
+    });
+    m.fitBounds(group.getBounds(), {
+      padding: [65, 25],
+      maxZoom: 16,
+      animate: false,
+    });
+    return () => group.remove();
+  }, [mine, peer, driver]);
+  return <div className="visitMap" ref={node} aria-label="Live visit map" />;
+}
+
+function LiveVisit({ approval, driver, api, finish, busy }) {
+  const [sharing, share] = useState(false),
+    [mine, setMine] = useState(null),
+    [peer, setPeer] = useState(null),
+    [error, fail] = useState(""),
+    [expanded, expand] = useState(true);
+  useEffect(() => {
+    let active = true,
+      waiting = false;
+    function hide() {
+      if (document.hidden) {
+        share(false);
+        setMine(null);
+        setPeer(null);
+      } else sync();
+    }
+    async function sync() {
+      if (!active || document.hidden || waiting) return;
+      waiting = true;
+      try {
+        let point;
+        if (sharing) {
+          const pos = await new Promise((resolve, reject) =>
+            navigator.geolocation.getCurrentPosition(resolve, reject, {
+              enableHighAccuracy: true,
+              timeout: 9000,
+              maximumAge: 3000,
+            }),
+          );
+          point = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        }
+        if (!active || document.hidden) return;
+        const data = await api("messages/live", { approval, point });
+        if (active && !document.hidden) {
+          setMine(point || null);
+          setPeer(data.peer);
+          if (sharing) fail("");
+        }
+      } catch (e) {
+        if (active) {
+          setPeer(null);
+          setMine(null);
+          share(false);
+          fail(
+            e.code ? "Allow location access and try sharing again." : e.message,
+          );
+        }
+      } finally {
+        waiting = false;
+      }
+    }
+    sync();
+    const timer = setInterval(sync, 5000);
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", hide);
+      if (sharing)
+        api("messages/live", { approval, stop: true }).catch(() => {});
+    };
+  }, [sharing, approval, api]);
+  const metres = mine && peer ? L.latLng(mine).distanceTo(peer) : null;
+  return (
+    <div className="visitBar">
+      <div className="row">
+        <strong>Visit booked</strong>
+        <button
+          className="plain"
+          aria-expanded={expanded}
+          onClick={() => expand(!expanded)}
+        >
+          {expanded ? "Hide map" : "Show map"}
+        </button>
+      </div>
+      {expanded && (mine || peer) && <VisitMap {...{ mine, peer, driver }} />}
+      <small aria-live="polite">
+        {metres !== null
+          ? (metres < 1000
+              ? Math.round(metres) + " m"
+              : (metres / 1000).toFixed(1) + " km") + " apart (straight line)"
+          : peer
+            ? "Share your location to see the distance."
+            : sharing && !mine
+              ? "Finding your location..."
+              : "Waiting for the " +
+                (driver ? "mechanic" : "driver") +
+                " to share."}
+      </small>
+      {error && (
+        <small className="error" role="alert">
+          {error}
+        </small>
+      )}
+      <div className="choices">
+        <button
+          className={sharing ? "" : "primary"}
+          onClick={() => {
+            fail("");
+            setMine(null);
+            share(!sharing);
+          }}
+        >
+          <MapPin />
+          {sharing ? "Stop sharing" : "Share live location"}
+        </button>
+        <button
+          disabled={busy}
+          onClick={() => {
+            if (
+              confirm("End this visit for both people and stop live sharing?")
+            )
+              finish();
+          }}
+        >
+          End visit
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Booking({ events, step, user, send, busy, api, driver }) {
+  const recent = events.filter((m) => m.id > step.id);
+  if (
+    recent.some(
+      (m) =>
+        m.kind === "visit_end" ||
+        (m.kind === "status" && m.body === "Resolved"),
+    )
+  )
+    return null;
+  const confirmed = new Set(
+    recent
+      .filter(
+        (m) => m.kind === "visit_confirm" && m.details?.approval === step.id,
+      )
+      .map((m) => m.sender),
+  );
+  if (confirmed.size === 2)
+    return (
+      <LiveVisit
+        {...{ driver, api, busy }}
+        approval={step.id}
+        finish={() => send({ kind: "visit_end", approval: step.id })}
+      />
+    );
+  const mine = confirmed.has(user.id);
+  return (
+    <div className="visitBar">
+      <strong>
+        {mine
+          ? "Waiting for the " +
+            (driver ? "mechanic" : "driver") +
+            " to confirm"
+          : confirmed.size
+            ? "Confirm the visit"
+            : "Book a mechanic visit"}
+      </strong>
+      <small>
+        {driver
+          ? "The mechanic will visit your requested location."
+          : "You will visit the driver's requested location."}{" "}
+        Both must confirm. Live sharing is optional while this chat is open.
+      </small>
+      <div className="choices">
+        <button
+          disabled={busy}
+          className={mine ? "" : "primary"}
+          onClick={() =>
+            send({
+              kind: mine ? "visit_end" : "visit_confirm",
+              approval: step.id,
+            })
+          }
+        >
+          {mine ? "Cancel booking" : "Confirm booking"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Room({
   thread,
   events,
@@ -443,6 +810,9 @@ function Room({
   const driver = user.role === "driver",
     shop = shops.find((s) => s.id === thread.shop),
     status = stateOf(events);
+  const step = transition(events);
+  const [reason, setReason] = useState("");
+  const firstRequest = driver && !events.some((m) => m.current_owner !== false);
   const attachment = useRef();
   const [photo, attach] = useState(null);
   const [draft, write] = useState(initial || ""),
@@ -516,6 +886,19 @@ function Room({
     .join("\n")
     .slice(-4800);
   const title = driver ? thread.title : thread.contact;
+  if (driver && !unavailable && (firstRequest || panel === "request"))
+    return (
+      <section className="room">
+        <RequestForm
+          shop={shop}
+          initial={draft}
+          send={send}
+          busy={busy}
+          error={error}
+          back={() => (panel === "request" ? setPanel("") : back())}
+        />
+      </section>
+    );
   return (
     <section className="room">
       <div className="roomHead">
@@ -534,13 +917,23 @@ function Room({
         </div>
         <button
           className="statusBtn"
-          disabled={!events.length || unavailable}
+          disabled={
+            !events.length ||
+            unavailable ||
+            ["Pending", "Declined"].includes(status)
+          }
           onClick={() => toggle("status")}
         >
           {status}
           <ChevronDown />
         </button>
       </div>
+      {step?.kind === "approved" && !unavailable && (
+        <Booking
+          key={step.id}
+          {...{ events, step, user, send, busy, api, driver }}
+        />
+      )}
       <ReadLanguage reading={reading} ai={ai} />
       {panel === "status" && (
         <div className="choices tray">
@@ -573,7 +966,7 @@ function Room({
           </div>
         )}
         {events.map((m) =>
-          m.kind === "status" ? (
+          ["status", "visit_confirm", "visit_end"].includes(m.kind) ? (
             <div className="event" key={m.id}>
               {m.body} · {date(m.created)}
             </div>
@@ -586,7 +979,26 @@ function Room({
                 <strong style={{ display: "block" }}>Service request</strong>
               )}
               {m.kind === "photo" && <ChatPhoto id={m.id} />}
-              {m.details ? (
+              {m.kind === "request" && m.details?.location ? (
+                <div className="requestSummary">
+                  <b>{m.details.vehicle}</b>
+                  <span>{m.details.issues.join(", ")}</span>
+                  {m.details.notes && <span>{m.details.notes}</span>}
+                  <a
+                    href={
+                      "https://www.google.com/maps?q=" +
+                      m.details.location.lat +
+                      "," +
+                      m.details.location.lng
+                    }
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <MapPin />
+                    View location
+                  </a>
+                </div>
+              ) : ["estimate", "invoice"].includes(m.kind) && m.details ? (
                 <Receipt m={m} print={print} />
               ) : isLocation(m.body) ? (
                 <a
@@ -625,14 +1037,89 @@ function Room({
         <p className="tray">
           Read-only history · This mechanic is unavailable.
         </p>
+      ) : status === "Pending" ? (
+        <div className="decision">
+          {driver ? (
+            <>
+              <strong>Waiting for shop approval</strong>
+              <small>
+                You can leave this page. Check Messages for a reply.
+              </small>
+            </>
+          ) : (
+            <>
+              <strong>Can you take this request?</strong>
+              {panel === "decline" && (
+                <input
+                  aria-label="Decline reason"
+                  placeholder="Reason for declining (optional)"
+                  maxLength={240}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                />
+              )}
+              <div className="choices">
+                {panel === "decline" ? (
+                  <>
+                    <button disabled={busy} onClick={() => setPanel("")}>
+                      Cancel
+                    </button>
+                    <button
+                      disabled={busy}
+                      className="declineRequest"
+                      onClick={() => {
+                        send({ kind: "declined", requestId: step.id, reason });
+                        setReason("");
+                      }}
+                    >
+                      Confirm decline
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      className="primary"
+                      disabled={busy}
+                      onClick={() =>
+                        send({ kind: "approved", requestId: step.id })
+                      }
+                    >
+                      <Check />
+                      Approve
+                    </button>
+                    <button disabled={busy} onClick={() => setPanel("decline")}>
+                      Decline
+                    </button>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      ) : status === "Declined" ? (
+        <div className="decision">
+          <strong>Request declined</strong>
+          {driver && (
+            <button className="primary" onClick={() => setPanel("request")}>
+              New request
+            </button>
+          )}
+        </div>
       ) : status === "Resolved" ? (
-        <button
-          className="tray"
-          disabled={busy}
-          onClick={() => send({ kind: "status", body: "Open" })}
-        >
-          Reopen conversation
-        </button>
+        <div className="decision">
+          {driver && (
+            <button className="primary" onClick={() => setPanel("request")}>
+              New request
+            </button>
+          )}
+          <button
+            className="tray"
+            disabled={busy}
+            onClick={() => send({ kind: "status", body: "Open" })}
+          >
+            Reopen conversation
+          </button>
+        </div>
       ) : (
         <>
           {!["estimate", "invoice"].includes(panel) && (
@@ -756,12 +1243,7 @@ function Room({
                 className="compose"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (photo || draft.trim())
-                    send(
-                      panel === "request"
-                        ? { kind: "request", body: draft }
-                        : { body: draft },
-                    );
+                  if (photo || draft.trim()) send({ body: draft });
                 }}
               >
                 <input
@@ -782,7 +1264,7 @@ function Room({
                   className="attachPhoto"
                   aria-label="Attach photo"
                   title="Attach photo"
-                  disabled={busy || panel === "request"}
+                  disabled={busy}
                   onClick={() => attachment.current.click()}
                 >
                   <ImagePlus />
@@ -791,11 +1273,7 @@ function Room({
                   dir="auto"
                   ref={field}
                   placeholder={
-                    panel === "request"
-                      ? "Describe the service you need"
-                      : photo
-                        ? "Add a caption (optional)"
-                        : "Type a message"
+                    photo ? "Add a caption (optional)" : "Type a message"
                   }
                   maxLength={1000}
                   disabled={busy}
@@ -829,19 +1307,14 @@ export default function Messages({
   selectShop,
   ai,
   shops,
-  areaName,
-  radius,
   locate,
   unread,
   go,
 }) {
   const [requestsOnly, filterRequests] = useState(false);
   const [history, archive] = useState(false),
-    [preferred, remember] = useState(thread?.shop),
-    [starter, setStarter] = useState(""),
     [receipt, print] = useState(null);
   const driver = user.role === "driver";
-  const aiOpen = driver && !!thread?.ai;
   const groups = new Map();
   for (const m of messages) {
     if (!driver && shopFilter && String(m.shop) !== shopFilter) continue;
@@ -862,8 +1335,6 @@ export default function Messages({
   );
   function choose(m) {
     chat(m);
-    if (m?.shop) remember(m.shop);
-    setStarter("");
   }
   function doPrint(m) {
     print(m);
@@ -878,21 +1349,6 @@ export default function Messages({
         <div className="row">
           <h2>{driver ? "Messages" : "Customers"}</h2>
         </div>
-        {driver && (
-          <button
-            className={"assistantRow" + (aiOpen ? " current" : "")}
-            aria-label="Chat with AI"
-            aria-pressed={aiOpen}
-            onClick={() => choose({ ai: true })}
-          >
-            <AIIcon />
-            <span className="thread">
-              <b>Chat with AI</b>
-              <small>GearUp assistant</small>
-            </span>
-            <ChevronRight />
-          </button>
-        )}
         {!driver && (
           <>
             <select
@@ -988,28 +1444,7 @@ export default function Messages({
           );
         })}
       </aside>
-      {driver && (
-        <ChatWithAI
-          {...{
-            active: aiOpen,
-            user,
-            api,
-            ai,
-            shops,
-            preferred,
-            areaName,
-            radius,
-          }}
-          back={() => choose(null)}
-          handoff={(s, summary) => {
-            setStarter(summary);
-            remember(s.id);
-            archive(false);
-            chat({ shop: s.id, title: s.name, driver: user.id });
-          }}
-        />
-      )}
-      {aiOpen ? null : thread ? (
+      {thread ? (
         <Room
           key={thread.shop + "-" + thread.driver}
           {...{
@@ -1022,7 +1457,7 @@ export default function Messages({
             ai,
             print: doPrint,
           }}
-          initial={starter}
+          initial={thread.starter || ""}
           refresh={async () => inbox(await api("messages"))}
           back={() => {
             archive(stateOf(selected) === "Resolved");

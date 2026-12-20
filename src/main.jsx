@@ -1,3 +1,4 @@
+import { ChatWithAI } from "./AIChat";
 const roleLabels = { driver: "Driver", owner: "Mechanic", admin: "Admin" };
 import SupportDesk from "./SupportDesk";
 import UserManagement from "./UserManagement";
@@ -5,6 +6,7 @@ import SOS from "./SOS.jsx";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Sparkles,
   Users,
   Sun,
   Moon,
@@ -13,6 +15,7 @@ import {
   ChevronDown,
   Search,
   Car,
+  SteeringWheel,
   SlidersHorizontal,
   Map as MapIcon,
   List,
@@ -25,6 +28,7 @@ import {
   X,
   LifeBuoy,
   Store,
+  ArrowRight,
   ArrowUpDown,
   UserRound,
   Compass,
@@ -51,14 +55,15 @@ import { places, vehicles, services } from "./data";
 import "./style.css";
 import Messages, { Tickets } from "./Messages";
 
-const roleIcons = { driver: Car, owner: Wrench, admin: ShieldCheck };
+const roleIcons = { driver: SteeringWheel, owner: Wrench, admin: ShieldCheck };
 
 let googleScript;
-function GoogleLogin({ clientId, submit }) {
+function GoogleLogin({ clientId, submit, registering, switchMode }) {
   const target = useRef(null),
-    role = useRef("driver"),
+    [role, setRole] = useState(null),
     latest = useRef(submit);
-  latest.current = submit;
+  latest.current = (credential) =>
+    submit(registering ? { credential, role, register: true } : { credential });
   const [error, setError] = useState(false);
   useEffect(() => {
     if (!clientId) return;
@@ -77,7 +82,7 @@ function GoogleLogin({ clientId, submit }) {
         identity.initialize({
           client_id: clientId,
           callback: ({ credential }) => {
-            if (active) latest.current({ credential, role: role.current });
+            if (active) latest.current(credential);
           },
         });
         identity.renderButton(target.current, {
@@ -85,6 +90,7 @@ function GoogleLogin({ clientId, submit }) {
           size: "large",
           text: "continue_with",
           shape: "pill",
+          width: Math.min(340, Math.floor(window.innerWidth * 0.92) - 48),
         });
       })
       .catch(() => {
@@ -97,38 +103,70 @@ function GoogleLogin({ clientId, submit }) {
   }, [clientId]);
   return (
     <>
-      <fieldset className="rolePicker">
-        <legend>Choose your role for a new account</legend>
-        <div>
-          {["driver", "owner"].map((value) => {
-            const Icon = roleIcons[value];
-            return (
-              <label key={value}>
-                <input
-                  type="radio"
-                  name="newRole"
-                  value={value}
-                  defaultChecked={value === "driver"}
-                  onChange={() => {
-                    role.current = value;
-                  }}
-                />
-                <Icon aria-hidden="true" />
-                <strong>{roleLabels[value]}</strong>
-                <small>
-                  {value === "driver"
-                    ? "Find roadside help"
-                    : "Manage your shop"}
-                </small>
-                <Check aria-hidden="true" />
-              </label>
-            );
-          })}
-        </div>
-      </fieldset>
-      <small>Returning users and admins keep their existing role.</small>
-      <div ref={target} style={{ alignSelf: "center" }} />
-      {!clientId && <button disabled>Continue with Google</button>}
+      <div className="authSwitch" role="group" aria-label="Account type">
+        {["Existing user", "New user"].map((label, index) => {
+          const selected = registering === Boolean(index);
+          return (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => {
+                if (!selected) {
+                  setRole(null);
+                  switchMode();
+                }
+              }}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      {!registering && (
+        <p className="authHint">Use the Google account you signed up with.</p>
+      )}
+      {registering && (
+        <fieldset className="rolePicker">
+          <legend>How will you use GearUp?</legend>
+          <div>
+            {["driver", "owner"].map((value) => {
+              const Icon = roleIcons[value];
+              return (
+                <label key={value}>
+                  <input
+                    type="radio"
+                    name="newRole"
+                    value={value}
+                    checked={value === role}
+                    onChange={() => {
+                      setRole(value);
+                    }}
+                  />
+                  <Icon aria-hidden="true" />
+                  <strong>{roleLabels[value]}</strong>
+                  <small>
+                    {value === "driver"
+                      ? "Find roadside help"
+                      : "Manage your shop"}
+                  </small>
+                  <Check aria-hidden="true" />
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
+      <div
+        hidden={registering && !role}
+        style={{
+          display: registering && !role ? "none" : "flex",
+          justifyContent: "center",
+        }}
+      >
+        <div ref={target} style={{ alignSelf: "center" }} />
+        {!clientId && <button disabled>Continue with Google</button>}
+      </div>
       {!clientId && <small>Google sign-in is awaiting configuration.</small>}
       {error && (
         <small role="alert">
@@ -392,6 +430,7 @@ function Choices({ options, value, set }) {
         <button
           type="button"
           key={x}
+          aria-pressed={value.includes(x)}
           className={value.includes(x) ? "selected" : ""}
           onClick={() =>
             set(
@@ -405,7 +444,113 @@ function Choices({ options, value, set }) {
     </div>
   );
 }
+
+const guestSections = {
+  Home: [
+    "Roadside assistance",
+    "Car trouble?",
+    "Let's talk.",
+    "Tell a nearby mechanic what happened, even if all you know is that it sounds funny. Ask for an estimate and book a visit where you are.",
+    "Find a mechanic",
+  ],
+  About: [
+    "About GearUp",
+    "Local help.",
+    "Real people.",
+    "GearUp connects drivers with nearby repair shops. Compare services, describe the problem and decide together whether you need a visit.",
+    "Get started",
+  ],
+  Services: [
+    "Our services",
+    "Flat tyre?",
+    "Dead battery?",
+    "Find shops for tyre repair, battery issues, towing and more. Share your location with your chosen shop and review an estimate in chat.",
+    "Find a mechanic",
+  ],
+  "For Mechanics": [
+    "For mechanics",
+    "Your shop.",
+    "Your schedule.",
+    "List your services and opening hours. Review requests, send estimates and confirm visits with drivers. Choose Mechanic when you register.",
+    "Join as a mechanic",
+  ],
+  Support: [
+    "Support",
+    "Need help?",
+    "We're here.",
+    "Sign in and choose Report an issue to contact support and track replies. For emergencies in India, use SOS to open the 112 dialer.",
+    "Sign in for support",
+  ],
+};
+function Welcome({ section, signIn }) {
+  const [tag, title, accent, copy, action] = guestSections[section];
+  return (
+    <main className="welcome">
+      <svg
+        className="guestWaves"
+        viewBox="0 0 1600 900"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="wave" x1="0" y1="0" x2="0.68" y2="1">
+            <stop stopColor="#01132f" />
+            <stop offset=".68" stopColor="#031936" />
+            <stop offset=".93" stopColor="#09459a" />
+            <stop offset="1" stopColor="#247cec" />
+          </linearGradient>
+          <linearGradient id="crest" x2=".3" y2="1">
+            <stop stopColor="#072151" />
+            <stop offset="1" stopColor="#2678e2" />
+          </linearGradient>
+        </defs>
+        <path
+          fill="url(#wave)"
+          d="M0 0H1290C850 192 890 553 632 741S256 804 0 945Z"
+        />
+        <path fill="url(#crest)" d="M0 940Q690 673 1150 908Z" />
+        <path
+          fill="url(#crest)"
+          opacity=".73"
+          d="M1600 85Q1310 137 1112 366L1600 270Z"
+        />
+      </svg>
+      <div className="welcomeHero">
+        <section key={section} className="welcomeCopy" aria-live="polite">
+          <div className="welcomeTag">
+            <MapPin />
+            {tag}
+          </div>
+          <h1>
+            {title}
+            <br />
+            <em>{accent}</em>
+          </h1>
+          <p>{copy}</p>
+          <button className="primary" onClick={signIn}>
+            {action}
+            <ArrowRight />
+          </button>
+        </section>
+        <div className="roadScene">
+          <div className="photoFrame">
+            <img
+              src="/roadside.webp"
+              alt="A mechanic checking a car engine by the roadside"
+              fetchPriority="high"
+            />
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
 function App() {
+  const [section, setSection] = useState("Home");
+  const [guestLight, setGuestLight] = useState(
+    () => localStorage.getItem("roadfix-theme") === "light",
+  );
+  const [registering, setRegistering] = useState(true);
   const [shopFilter, selectShop] = useState("");
   const [allShops, setShops] = useState([]),
     [account, setAccount] = useState({}),
@@ -465,11 +610,12 @@ function App() {
   }, [messages, thread, page, user]);
   const dialog = useRef();
   const refresh = async () => {
-    const [a, b] = await Promise.all([api("me"), api("shops")]);
+    const a = await api("me");
+    const b = a.user ? await api("shops") : [];
     setAccount(a);
     setShops(b);
     ready(true);
-    if (!loaded) {
+    if (a.user && (!loaded || !user)) {
       const requested = Number(
         new URLSearchParams(window.location.search).get("shop"),
       );
@@ -495,6 +641,9 @@ function App() {
   }
   useEffect(() => {
     run(refresh);
+  }, []);
+  useEffect(() => {
+    if (!user) return;
     const update = () => {
       if (document.visibilityState === "visible")
         api("shops")
@@ -503,7 +652,7 @@ function App() {
     };
     const interval = setInterval(update, 30000);
     return () => clearInterval(interval);
-  }, []);
+  }, [user?.id]);
   useEffect(() => {
     save(
       user
@@ -513,7 +662,7 @@ function App() {
   }, [key, shops]);
   useEffect(() => {
     if (modal) dialog.current.showModal();
-    else dialog.current.close();
+    else dialog.current?.close();
     fail("");
   }, [modal]);
   useEffect(() => {
@@ -609,21 +758,13 @@ function App() {
       { timeout: 10000, enableHighAccuracy: true },
     );
   }
-  function inboxSelection(account) {
-    return account?.role === "driver" &&
-      window.matchMedia("(min-width: 851px)").matches
-      ? { ai: true }
-      : null;
-  }
   function start(s) {
     if (!user) {
       chat(s ? { shop: s.id, title: s.name } : { inbox: true });
       show("Sign in");
       return;
     }
-    chat(
-      s ? { shop: s.id, title: s.name, driver: user.id } : inboxSelection(user),
-    );
+    chat(s ? { shop: s.id, title: s.name, driver: user.id } : null);
     show("");
     go("Messages");
   }
@@ -648,7 +789,9 @@ function App() {
             onClick={() => start(user?.role === "driver" || !user ? s : null)}
           >
             <MessageCircle />
-            {!user || user.role === "driver" ? "Chat" : "Inbox"}
+            {messages.some((m) => m.shop === s.id)
+              ? "View request"
+              : "Request service"}
           </button>
         )}
       </div>
@@ -817,6 +960,7 @@ function App() {
             ]
           : [
               ["Saved", Bookmark],
+              ["AI Chat", Sparkles],
               ["Messages", MessageCircle],
             ]),
         ...(manage ? [[manage, Store]] : []),
@@ -872,7 +1016,7 @@ function App() {
       return;
     }
     if (thread?.inbox) {
-      chat(inboxSelection(current.user));
+      chat(null);
       show("");
       go("Messages");
     } else if (thread && current.user.role === "driver") {
@@ -889,13 +1033,34 @@ function App() {
       );
   }
 
+  if (!loaded)
+    return (
+      <main className="sessionCheck" role="status">
+        <span className="authMark">
+          <Wrench aria-hidden="true" />
+        </span>
+        {error ? (
+          <>
+            <strong>We couldn't load GearUp.</strong>
+            <button className="primary" onClick={() => run(refresh)}>
+              Try again
+            </button>
+          </>
+        ) : (
+          <strong>Loading GearUp...</strong>
+        )}
+      </main>
+    );
   return (
     <>
-      <header>
+      <header
+        className={!user ? "guestBar" + (guestLight ? " guestLight" : "") : ""}
+      >
         <div className="wrap bar">
           <button
             className="brand"
             onClick={() => {
+              if (!user) setSection("Home");
               go("Explore");
               reset();
             }}
@@ -905,50 +1070,78 @@ function App() {
             </span>
             Gear<span>Up</span>
           </button>
-          <nav>
-            {tabs.map(([t, Icon]) => (
-              <button
-                key={t}
-                aria-label={t}
-                className={
-                  (mechanic && page !== "Messages" ? "My shops" : page) === t
-                    ? "active"
-                    : ""
-                }
-                onClick={() => {
-                  if (t === "Messages") {
-                    selectShop("");
-                    start();
-                  } else if (mechanic) {
-                    chat(null);
-                    go("Explore");
-                  } else if (t === manage) show(t);
-                  else {
-                    reset();
-                    go(t);
-                    setView(t === "Saved" ? "List" : "Map");
+          {!user && (
+            <div
+              className="guestLinks"
+              role="navigation"
+              aria-label="Main navigation"
+            >
+              {Object.keys(guestSections).map((label) => (
+                <button
+                  key={label}
+                  aria-current={section === label ? "page" : undefined}
+                  onClick={() => setSection(label)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          {user && (
+            <nav>
+              {tabs.map(([t, Icon]) => (
+                <button
+                  key={t}
+                  aria-label={t}
+                  className={
+                    (mechanic && page !== "Messages" ? "My shops" : page) === t
+                      ? "active"
+                      : ""
                   }
-                }}
-              >
-                <Icon />
-                {t}
-                {t === "Messages" && messages.some(unread) && (
-                  <span className="unread" title="New messages" />
-                )}
-              </button>
-            ))}
-          </nav>
+                  onClick={() => {
+                    if (t === "Messages") {
+                      selectShop("");
+                      start();
+                    } else if (mechanic) {
+                      chat(null);
+                      go("Explore");
+                    } else if (t === manage) show(t);
+                    else {
+                      reset();
+                      go(t);
+                      setView(t === "Saved" ? "List" : "Map");
+                    }
+                  }}
+                >
+                  <Icon />
+                  {t}
+                  {t === "Messages" && messages.some(unread) && (
+                    <span className="unread" title="New messages" />
+                  )}
+                </button>
+              ))}
+            </nav>
+          )}
           <div className="account-actions">
-            <button className="sosButton" onClick={() => show("Emergency SOS")}>
-              SOS
-            </button>
+            {(!user || user.role === "driver") && (
+              <button
+                className="sosButton"
+                onClick={() => show("Emergency SOS")}
+              >
+                SOS
+              </button>
+            )}
             <button
               className="theme-toggle"
               onClick={() => {
-                const next =
-                  document.documentElement.dataset.theme === "dark"
-                    ? "light"
-                    : "dark";
+                const next = (
+                  !user
+                    ? !guestLight
+                    : document.documentElement.dataset.theme === "dark"
+                )
+                  ? "light"
+                  : "dark";
+                setGuestLight(next === "light");
                 localStorage.setItem("roadfix-theme", next);
                 window.applyTheme();
               }}
@@ -983,6 +1176,7 @@ function App() {
               <button
                 className="login"
                 onClick={() => {
+                  setRegistering(true);
                   chat(null);
                   show("Sign in");
                 }}
@@ -994,10 +1188,42 @@ function App() {
           </div>
         </div>
       </header>
-      {page === "Tickets" && user?.role === "admin" ? (
+      {!user ? (
+        <Welcome
+          section={section}
+          signIn={() => {
+            setRegistering(section !== "Support");
+            chat(section === "Support" ? { support: true } : null);
+            show("Sign in");
+          }}
+        />
+      ) : page === "Tickets" && user?.role === "admin" ? (
         <SupportDesk api={api} say={say} />
       ) : page === "Users" && user?.role === "admin" ? (
         <UserManagement {...{ user, api, refresh, say }} />
+      ) : page === "AI Chat" && user.role === "driver" ? (
+        <main className="mail reading assistantPage">
+          <ChatWithAI
+            active
+            user={user}
+            api={api}
+            ai={account.ai}
+            shops={shops.map((s) => ({ ...s, km: distance(center, s) }))}
+            preferred={thread?.shop}
+            areaName={center[0]}
+            radius={radius}
+            back={() => start()}
+            handoff={(s, summary) => {
+              chat({
+                shop: s.id,
+                title: s.name,
+                driver: user.id,
+                starter: summary,
+              });
+              go("Messages");
+            }}
+          />
+        </main>
       ) : page === "Messages" && user && user.role !== "admin" ? (
         <>
           <Messages
@@ -1021,8 +1247,7 @@ function App() {
               inbox,
               ai: account.ai,
               shops: shops.map((s) => ({ ...s, km: distance(center, s) })),
-              areaName: center[0],
-              radius,
+
               locate,
               unread,
               go,
@@ -1093,7 +1318,10 @@ function App() {
               icon={Car}
               value={vehicle}
               set={choose}
-              options={["All vehicles", ...vehicles]}
+              options={[
+                "All vehicles",
+                ...new Set([...vehicles, ...shops.flatMap((s) => s.vehicles)]),
+              ]}
             />
             <button
               className="switch"
@@ -1194,10 +1422,13 @@ function App() {
           </div>
         </main>
       )}
-      {page !== "Tickets" && !modal && (
+      {user && page !== "Tickets" && !modal && (
         <button
           className={
-            "supportFloat" + (page === "Messages" && thread ? " inThread" : "")
+            "supportFloat" +
+            (page === "AI Chat" || (page === "Messages" && thread)
+              ? " inThread"
+              : "")
           }
           aria-label={
             user?.role === "admin" ? "View tickets" : "Report an issue"
@@ -1219,7 +1450,14 @@ function App() {
         </button>
       )}
       <dialog
-        className={manage && modal === manage ? "management" : ""}
+        aria-labelledby="sheetTitle"
+        className={
+          modal === "Sign in"
+            ? "authCard"
+            : manage && modal === manage
+              ? "management"
+              : ""
+        }
         ref={dialog}
         onCancel={() => show("")}
         onClick={(e) => {
@@ -1228,7 +1466,18 @@ function App() {
       >
         <div className="sheet">
           <div className="row">
-            <h2>{title}</h2>
+            <h2 id="sheetTitle">
+              {modal === "Sign in" ? (
+                <>
+                  <span className="authMark">
+                    <Wrench aria-hidden="true" />
+                  </span>
+                  {registering ? "Join GearUp" : "Welcome back"}
+                </>
+              ) : (
+                title
+              )}
+            </h2>
             <button
               className="plain"
               aria-label="Close"
@@ -1237,9 +1486,21 @@ function App() {
               <X />
             </button>
           </div>
-          {modal === "Emergency SOS" && (
-            <SOS user={user} direct={account.sosMail} api={api} />
-          )}
+          {modal === "Emergency SOS" &&
+            (user ? (
+              <SOS user={user} direct={account.sosMail} api={api} />
+            ) : (
+              <div className="sosPanel">
+                <strong>Emergency services in India</strong>
+                <small>
+                  For police, fire or ambulance assistance, open your phone app
+                  and confirm the call.
+                </small>
+                <a className="sosButton" href="tel:112">
+                  <Phone /> Call 112
+                </a>
+              </div>
+            ))}
           {typeof modal === "object" &&
             (selected
               ? card({ ...selected, km: modal.km }, true)
@@ -1310,6 +1571,11 @@ function App() {
                 <small>Sign in to report an issue and track replies.</small>
               )}
               <GoogleLogin
+                registering={registering}
+                switchMode={() => {
+                  fail("");
+                  setRegistering(!registering);
+                }}
                 clientId={account.googleClientId}
                 submit={(data) => run(() => auth(data))}
               />

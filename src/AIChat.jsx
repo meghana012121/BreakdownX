@@ -252,13 +252,13 @@ export function ChatWithAI({
                 {shop.chatable && (
                   <button
                     className="primary"
-                    aria-label={"Chat with " + shop.name}
+                    aria-label={"Request service from " + shop.name}
                     onClick={() => {
                       pick(false);
                       handoff(shop, summary);
                     }}
                   >
-                    <MessageCircle /> Chat
+                    <MessageCircle /> Request service
                   </button>
                 )}
               </div>
@@ -303,7 +303,7 @@ export function ChatWithAI({
           <small>
             {summary
               ? "Your messages will open in an editable draft. Only you can send it."
-              : "Start a separate chat with a mechanic."}
+              : "Send a service request to a mechanic."}
           </small>
           {!options.length && (
             <p>No mechanics are available for chat right now.</p>

@@ -875,3 +875,64 @@ dialog.photoViewer {
   padding: 10px;
   border-radius: 50%;
 }
+
+.visitBar {
+  display: grid;
+  gap: 6px;
+  padding: 10px 16px;
+  background: var(--banner);
+  flex: none;
+  max-height: 40%;
+  overflow: auto;
+}
+.visitBar strong {
+  font-size: 14px;
+  color: var(--blue);
+}
+.visitBar small {
+  line-height: 1.4;
+}
+.visitBar button {
+  font-size: 12px;
+  min-height: 32px;
+  height: auto;
+  padding: 6px 10px;
+}
+.visitBar .choices {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.visitMap {
+  height: clamp(105px, 16vh, 180px);
+  border-radius: 12px;
+  isolation: isolate;
+}
+.visitBar .plain {
+  padding: 0;
+  color: var(--blue);
+}
+.visitMap .leaflet-control-attribution a {
+  display: inline;
+  padding: 0;
+  font-size: 10px;
+}
+@media (max-width: 600px) {
+  .visitBar {
+    padding: 8px 10px;
+  }
+  .visitBar button {
+    padding: 5px 8px;
+  }
+  .visitBar .choices {
+    gap: 4px;
+  }
+}
+
+.mail.assistantPage {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 960px;
+}
+.assistantPage .aiRoom {
+  min-width: 0;
+  width: 100%;
+}

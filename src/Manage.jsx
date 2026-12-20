@@ -1,3 +1,8 @@
+import {
+  getCountries,
+  getCountryCallingCode,
+  parsePhoneNumberFromString,
+} from "libphonenumber-js/min";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Plus,
@@ -14,8 +19,42 @@ import {
   PenLine,
 } from "lucide-react";
 import L from "leaflet";
-import { vehicles, services } from "./data";
+import { vehicles, services, shopErrors } from "./data";
 
+const countries = getCountries().sort();
+const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const defaultRange = {
+  first: "Mon",
+  last: "Sat",
+  opens: "09:00",
+  closes: "18:00",
+  allDay: false,
+};
+function readHours(hours) {
+  if (!hours) return defaultRange;
+  const [range, time] = hours.split(", ");
+  const [first, last = first] = range.split(" - ");
+  if (!days.includes(first) || !days.includes(last) || !time) return null;
+  if (time === "24 hours")
+    return { ...defaultRange, first, last, allDay: true };
+  const [opens, closes] = time.replace(" (next day)", "").split(" - ");
+  if (![opens, closes].every((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)))
+    return null;
+  return { first, last, opens, closes, allDay: false };
+}
+function formatHours({ first, last, opens, closes, allDay }) {
+  const range = first === last ? first : first + " - " + last;
+  if (allDay) return range + ", 24 hours";
+  if (!opens || !closes || opens === closes) return "";
+  return (
+    range +
+    ", " +
+    opens +
+    " - " +
+    closes +
+    (opens > closes ? " (next day)" : "")
+  );
+}
 function Picker({ edit, setEdit }) {
   const node = useRef(),
     map = useRef(),
@@ -84,6 +123,17 @@ export default function Manage({
     [filter, status] = useState("All"),
     [edit, setEdit] = useState(null),
     [busy, wait] = useState(false);
+  const [attempted, validate] = useState(false);
+  function openEditor(shop) {
+    const parsed = parsePhoneNumberFromString(shop.phone || "", "IN");
+    validate(false);
+    setEdit({
+      ...shop,
+      range: readHours(shop.hours),
+      country: parsed?.country || "IN",
+      localNumber: parsed?.nationalNumber || shop.phone || "",
+    });
+  }
   const list = shops.filter((s) => admin || s.mine);
   const reload = async () => {
     if (admin) setPeople(await api("users"));
@@ -139,7 +189,51 @@ export default function Manage({
       (a, b) =>
         (b.status === "pending") - (a.status === "pending") || b.id - a.id,
     );
-  if (edit)
+  if (edit) {
+    const country = edit.country || "IN";
+    const local = edit.localNumber || "";
+    const parsed = parsePhoneNumberFromString(local, country);
+    const phone =
+      parsed?.country === country && /^[0-9 ()-]+$/.test(local)
+        ? parsed.number
+        : "";
+    const range = edit.range;
+    const changeRange = (patch) =>
+      setEdit({ ...edit, range: { ...range, ...patch } });
+    const data = {
+      ...edit,
+      hours: range ? formatHours(range) : edit.hours,
+      phone,
+      lat: edit.lat === "" ? NaN : +edit.lat,
+      lng: edit.lng === "" ? NaN : +edit.lng,
+      vehicles: [
+        ...new Set([
+          ...edit.vehicles,
+          ...(edit.customOpen ? [edit.customVehicle?.trim() || ""] : []),
+        ]),
+      ],
+    };
+    const errors = shopErrors(data);
+    if (range && !data.hours)
+      errors.hours =
+        range.opens && range.closes
+          ? "Choose different times or select 24 hours."
+          : "Select both opening and closing times.";
+    if (!local.trim()) errors.phone = "Enter a phone number.";
+    else if (errors.phone)
+      errors.phone =
+        "Enter a valid number for " +
+        country +
+        " +" +
+        getCountryCallingCode(country) +
+        " without the country code.";
+    const hint = (k) =>
+      attempted &&
+      errors[k] && (
+        <small className="error" role="alert">
+          {errors[k]}
+        </small>
+      );
     return (
       <>
         <button className="plain back" onClick={() => setEdit(null)}>
@@ -147,16 +241,33 @@ export default function Manage({
           Back to shops
         </button>
         <form
+          className="shopEditor"
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
+            validate(true);
+            if (Object.keys(errors).length) {
+              const form = e.currentTarget;
+              requestAnimationFrame(() =>
+                form
+                  .querySelector(".error")
+                  ?.scrollIntoView({ block: "center" }),
+              );
+              return;
+            }
             submit(
               "shops",
-              { ...edit, lat: +edit.lat, lng: +edit.lng },
+              data,
               admin ? "Shop saved" : "Submitted for approval",
             );
           }}
         >
-          <b>{edit.id ? "Edit shop" : "New shop"}</b>
+          <h2>{edit.id ? "Edit shop" : "Create your shop"}</h2>
+          <small>Help drivers find you and see what you repair.</small>
+          <h3>
+            <Store />
+            Shop details
+          </h3>
           {edit.demo && (
             <small>
               Sample listing. Calls stay disabled. Add a new shop for real
@@ -186,21 +297,131 @@ export default function Manage({
           <div className="fields">
             {Object.entries({
               name: "Shop name",
-              address: "Address",
-              phone: "Phone with country code",
-              hours: "Opening hours",
-              lat: "Latitude",
-              lng: "Longitude",
-            }).map(([k, v]) => (
+
+              address: "Street address",
+            }).map(([k, label]) => (
               <label key={k}>
-                {v}
+                {label}
                 <input
-                  required
-                  type={["lat", "lng"].includes(k) ? "number" : "text"}
-                  step="any"
-                  value={edit[k] ?? ""}
+                  aria-invalid={!!(attempted && errors[k])}
+                  placeholder={
+                    {
+                      name: "e.g. City Auto Care",
+
+                      address: "Street, area and city",
+                    }[k]
+                  }
+                  value={edit[k] || ""}
                   onChange={(e) => setEdit({ ...edit, [k]: e.target.value })}
                 />
+                {hint(k)}
+              </label>
+            ))}
+            <div>
+              <label htmlFor="shopPhone">Phone number</label>
+              <div className="phoneLine">
+                <select
+                  aria-label="Country code"
+                  value={country}
+                  onChange={(e) =>
+                    setEdit({ ...edit, country: e.target.value })
+                  }
+                >
+                  {countries.map((c) => (
+                    <option key={c} value={c}>
+                      {c} +{getCountryCallingCode(c)}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  id="shopPhone"
+                  type="tel"
+                  aria-invalid={!!(attempted && errors.phone)}
+                  placeholder="Local number"
+                  value={local}
+                  onChange={(e) =>
+                    setEdit({ ...edit, localNumber: e.target.value })
+                  }
+                />
+              </div>
+              {hint("phone")}
+            </div>
+          </div>
+          <h3>
+            <Clock />
+            Opening hours
+          </h3>
+          {!range ? (
+            <div className="row">
+              <span>{edit.hours}</span>
+              <button type="button" onClick={() => changeRange(defaultRange)}>
+                Change hours
+              </button>
+            </div>
+          ) : (
+            <div className="scheduleBox">
+              <div className="timeRange">
+                {["first", "last"].map((k) => (
+                  <label key={k}>
+                    {k === "first" ? "From day" : "To day"}
+                    <select
+                      value={range[k]}
+                      onChange={(e) => changeRange({ [k]: e.target.value })}
+                    >
+                      {days.map((d) => (
+                        <option key={d}>{d}</option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="switch"
+                aria-pressed={range.allDay}
+                onClick={() => changeRange({ allDay: !range.allDay })}
+              >
+                <span />
+                24 hours on selected days
+              </button>
+              {!range.allDay && (
+                <div className="timeRange">
+                  {["opens", "closes"].map((k) => (
+                    <label key={k}>
+                      {k === "opens" ? "Opens at" : "Closes at"}
+                      <input
+                        type="time"
+                        value={range[k]}
+                        onChange={(e) => changeRange({ [k]: e.target.value })}
+                      />
+                    </label>
+                  ))}
+                </div>
+              )}
+              {data.hours ? (
+                <output>{data.hours}</output>
+              ) : (
+                <small role="alert" className="error">
+                  {errors.hours}
+                </small>
+              )}
+            </div>
+          )}
+          <h3>
+            <MapPin />
+            Shop location
+          </h3>
+          <div className="fields">
+            {["lat", "lng"].map((k) => (
+              <label key={k}>
+                {k === "lat" ? "Latitude" : "Longitude"}
+                <input
+                  type="number"
+                  step="any"
+                  value={edit[k]}
+                  onChange={(e) => setEdit({ ...edit, [k]: e.target.value })}
+                />
+                {hint(k)}
               </label>
             ))}
           </div>
@@ -222,18 +443,46 @@ export default function Manage({
               Use GPS
             </button>
           </div>
-          <b>Vehicles</b>
+          <h3>
+            <Check />
+            Vehicles you repair
+          </h3>
           <Choices
-            options={vehicles}
+            options={[...new Set([...vehicles, ...edit.vehicles])]}
             value={edit.vehicles}
             set={(v) => setEdit({ ...edit, vehicles: v })}
           />
-          <b>Services</b>
+          <button
+            type="button"
+            className="otherVehicle"
+            aria-pressed={!!edit.customOpen}
+            onClick={() => setEdit({ ...edit, customOpen: !edit.customOpen })}
+          >
+            {edit.customOpen ? "Remove other vehicle" : "+ Other vehicle"}
+          </button>
+          {edit.customOpen && (
+            <label>
+              Other vehicle
+              <input
+                placeholder="e.g. Caravan"
+                value={edit.customVehicle || ""}
+                onChange={(e) =>
+                  setEdit({ ...edit, customVehicle: e.target.value })
+                }
+              />
+            </label>
+          )}
+          {hint("vehicles")}
+          <h3>
+            <Check />
+            Services offered
+          </h3>
           <Choices
             options={services}
             value={edit.services}
             set={(v) => setEdit({ ...edit, services: v })}
           />
+          {hint("services")}
           <button
             type="button"
             className="switch"
@@ -253,6 +502,7 @@ export default function Manage({
         </form>
       </>
     );
+  }
   return (
     <>
       <div className="metrics">
@@ -295,7 +545,7 @@ export default function Manage({
         <button
           className="primary"
           onClick={() =>
-            setEdit({
+            openEditor({
               lat: center[1],
               lng: center[2],
               open: true,
@@ -387,7 +637,7 @@ export default function Manage({
               )}
               {(admin || !locked) && (
                 <>
-                  <button disabled={busy} onClick={() => setEdit(s)}>
+                  <button disabled={busy} onClick={() => openEditor(s)}>
                     <PenLine />
                     {admin ? "Edit" : "Edit shop"}
                   </button>
