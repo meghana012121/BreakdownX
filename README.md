@@ -1,4 +1,4 @@
-# RoadFix
+# GearUp
 
 Run with Node.js 24 and npm. Install with `npm ci`, then run `npm run local` and open http://127.0.0.1:5180. This builds React and starts Express. Run `npm run build` and refresh after frontend edits. Restart for server edits.
 
@@ -76,9 +76,9 @@ Local verification runs with npm run build, npm test and npm run smoke. The smok
 
 The header opens a confirmation for India's 112 dialer or an email review. Selecting an incident requests fresh GPS coordinates. A road or landmark can replace unavailable GPS. Guests outside the local preview and installations without email credentials use a mailto draft and must tap Send in their email app. The two configured addresses in src/sos.js are visible to users. Change these contacts before making a public deployment.
 
-The loopback preview started by `npm run local` allows guests to send real SOS email through Nodemailer after confirmation. Development and deployed servers require sign-in. Both configured recipients must be accepted for the app to show success. Provider acceptance does not guarantee delivery. RoadFix does not dispatch responders.
+The loopback preview started by `npm run local` allows guests to send real SOS email through Nodemailer after confirmation. Development and deployed servers require sign-in. Both configured recipients must be accepted for the app to show success. Provider acceptance does not guarantee delivery. GearUp does not dispatch responders.
 
-1. Enable [Google 2-Step Verification](https://myaccount.google.com/security) for the sender and generate a [Google app password](https://myaccount.google.com/apppasswords) named RoadFix.
+1. Enable [Google 2-Step Verification](https://myaccount.google.com/security) for the sender and generate a [Google app password](https://myaccount.google.com/apppasswords) named GearUp.
 2. Set `SMTP_USER` to the full sender address and `SMTP_PASS` to the app password without spaces in the project root. Use `.env` for both `npm run local` and `npm run dev`, or secret environment variables on your host. Keep credentials out of Git and client code. Gmail defaults to smtp.gmail.com on port 465. Other providers can override `SMTP_HOST`, `SMTP_PORT` and `SOS_FROM`. Port 465 uses TLS immediately. Other ports require STARTTLS.
 3. Run `npm run mail:check` to verify SMTP login without sending email. It loads .env, with existing shell variables taking precedence. Restart the app after editing your settings.
 4. Sign in and open SOS. Review the email before confirming. Confirmation sends a real alert to both contacts. To test without a real alert, use `npm run build && npm run flows` with Chrome and OpenSSL installed. The test redirects mail to a temporary local SMTP server.

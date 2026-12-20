@@ -409,7 +409,7 @@ app.get("/{*rest}", (req, res) => res.sendFile(resolve("dist/index.html")));
 const server = app.listen(
   process.env.PORT || 5180,
   production ? process.env.BIND_HOST || "0.0.0.0" : "127.0.0.1",
-  () => console.log("RoadFix ready on port", process.env.PORT || 5180),
+  () => console.log("GearUp ready on port", process.env.PORT || 5180),
 );
 
 let stopping = false;

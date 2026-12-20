@@ -268,8 +268,8 @@ try {
   await click(d, "Flat tyre");
   await click(d, "Send to AI");
   await d.getByText("Test follow-up question").waitFor();
-  await d.getByLabel("Message RoadFix AI").fill("Rear wheel on my motorbike");
-  await d.getByLabel("Message RoadFix AI").press("Enter");
+  await d.getByLabel("Message GearUp AI").fill("Rear wheel on my motorbike");
+  await d.getByLabel("Message GearUp AI").press("Enter");
   await d.getByText("Thanks for clarifying.").waitFor();
   await d.reload();
   await click(d, "Messages");

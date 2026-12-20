@@ -857,7 +857,7 @@ export default function Messages({
             <AIIcon />
             <span className="thread">
               <b>Chat with AI</b>
-              <small>RoadFix assistant</small>
+              <small>GearUp assistant</small>
             </span>
             <ChevronRight />
           </button>
@@ -987,7 +987,7 @@ export default function Messages({
       )}
       {receipt && (
         <div id="print-document">
-          <h2>RoadFix</h2>
+          <h2>GearUp</h2>
           <Receipt m={receipt} />
         </div>
       )}

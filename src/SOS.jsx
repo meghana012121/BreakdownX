@@ -217,7 +217,7 @@ export default function SOS({ user, direct, api }) {
                     ) : (
                       <>
                         <small>
-                          Open your email app and tap Send to finish. RoadFix
+                          Open your email app and tap Send to finish. GearUp
                           won’t send automatically.
                         </small>
                         <a

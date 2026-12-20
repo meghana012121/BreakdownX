@@ -42,7 +42,7 @@ export function sosMail({ incident, injury, landmark, position }, user) {
       lng.toFixed(6);
   }
   return {
-    subject: "RoadFix SOS — " + incident,
+    subject: "GearUp SOS — " + incident,
     text: [
       "I need help. Please contact me urgently.",
       user && "From: " + user.name + " (" + user.email + ")",

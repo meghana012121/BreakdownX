@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: roadfix
+    name: gearup
     runtime: node
     region: singapore
     plan: free

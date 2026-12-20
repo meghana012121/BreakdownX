@@ -137,7 +137,7 @@ export function ChatWithAI({
     <section
       hidden={!active}
       className="room aiRoom"
-      aria-label="RoadFix AI conversation"
+      aria-label="GearUp AI conversation"
     >
       <div className="roomHead">
         <button
@@ -149,7 +149,7 @@ export function ChatWithAI({
         </button>
         <AIIcon />
         <div className="grow">
-          <b>RoadFix AI</b>
+          <b>GearUp AI</b>
           <small>Powered by Gemini</small>
         </div>
         {turns.length > 0 && (
@@ -317,14 +317,14 @@ export function ChatWithAI({
             }}
           >
             <textarea
-              aria-label="Message RoadFix AI"
+              aria-label="Message GearUp AI"
               ref={field}
               rows={1}
               value={draft}
               maxLength={1000}
               onChange={(e) => write(e.target.value)}
               dir="auto"
-              placeholder="Message RoadFix AI…"
+              placeholder="Message GearUp AI…"
               onKeyDown={(e) => {
                 if (
                   e.key === "Enter" &&
