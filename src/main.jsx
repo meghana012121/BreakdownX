@@ -1036,9 +1036,7 @@ function App() {
   if (!loaded)
     return (
       <main className="sessionCheck" role="status">
-        <span className="authMark">
-          <Wrench aria-hidden="true" />
-        </span>
+        <img className="accountLogo" src="/gearup.webp" alt="GearUp" />
         {error ? (
           <>
             <strong>We couldn't load GearUp.</strong>
@@ -1065,10 +1063,7 @@ function App() {
               reset();
             }}
           >
-            <span>
-              <Wrench />
-            </span>
-            Gear<span>Up</span>
+            <img src="/gearup.webp" alt="GearUp" />
           </button>
           {!user && (
             <div
@@ -1469,9 +1464,11 @@ function App() {
             <h2 id="sheetTitle">
               {modal === "Sign in" ? (
                 <>
-                  <span className="authMark">
-                    <Wrench aria-hidden="true" />
-                  </span>
+                  <img
+                    className="accountLogo"
+                    src="/gearup.webp"
+                    alt="GearUp"
+                  />
                   {registering ? "Join GearUp" : "Welcome back"}
                 </>
               ) : (

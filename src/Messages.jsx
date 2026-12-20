@@ -3,6 +3,8 @@ import { conditions } from "./data";
 import { ChatPhoto, PhotoPreview, preparePhoto } from "./ChatPhoto";
 import React, { useState, useEffect, useRef } from "react";
 import {
+  Radio,
+  Maximize2,
   ImagePlus,
   ArrowLeft,
   MessageCircle,
@@ -565,13 +567,17 @@ function RequestForm({ shop, initial, send, busy, error, back }) {
   );
 }
 
-function VisitMap({ mine, peer, driver }) {
+function VisitMap({ mine, peer, driver, large = false }) {
   const node = useRef(),
     map = useRef();
   useEffect(() => {
     const m = (map.current = L.map(node.current, {
       scrollWheelZoom: false,
-      zoomControl: false,
+      dragging: large,
+      touchZoom: large,
+      doubleClickZoom: large,
+      keyboard: large,
+      zoomControl: large,
       attributionControl: false,
     }));
     L.control.attribution({ prefix: false }).addTo(m);
@@ -580,7 +586,12 @@ function VisitMap({ mine, peer, driver }) {
         '<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
       maxZoom: 18,
     }).addTo(m);
-    return () => m.remove();
+    const observer = new ResizeObserver(() => m.invalidateSize());
+    observer.observe(node.current);
+    return () => {
+      observer.disconnect();
+      m.remove();
+    };
   }, []);
   useEffect(() => {
     const m = map.current,
@@ -588,24 +599,31 @@ function VisitMap({ mine, peer, driver }) {
     [mine, peer].forEach((p, i) => {
       if (!p) return;
       const isDriver = i ? !driver : driver;
-      L.circleMarker(p, {
-        radius: 8,
-        color: "white",
+      const title = isDriver ? "Driver" : "Mechanic";
+      L.marker(p, {
+        title,
+        alt: title,
+        interactive: false,
+        icon: L.divIcon({
+          className: "visitPin " + (isDriver ? "driverPin" : "mechanicPin"),
+          iconSize: [34, 34],
+          iconAnchor: [17, 17],
+          html: isDriver ? "D" : "M",
+        }),
+      }).addTo(group);
+    });
+    if (mine && peer)
+      L.polyline([mine, peer], {
+        color: "#2781fc",
         weight: 3,
-        fillColor: isDriver ? "#2057e8" : "#09875f",
-        fillOpacity: 1,
-      })
-        .bindTooltip(isDriver ? "Driver" : "Mechanic", {
-          permanent: true,
-          direction: i ? "right" : "left",
-        })
-        .addTo(group);
-    });
-    m.fitBounds(group.getBounds(), {
-      padding: [65, 25],
-      maxZoom: 16,
-      animate: false,
-    });
+        dashArray: "4 7",
+      }).addTo(group);
+    if (!large || !m._loaded)
+      m.fitBounds(group.getBounds(), {
+        padding: [32, 32],
+        maxZoom: 16,
+        animate: false,
+      });
     return () => group.remove();
   }, [mine, peer, driver]);
   return <div className="visitMap" ref={node} aria-label="Live visit map" />;
@@ -616,7 +634,21 @@ function LiveVisit({ approval, driver, api, finish, busy }) {
     [mine, setMine] = useState(null),
     [peer, setPeer] = useState(null),
     [error, fail] = useState(""),
-    [expanded, expand] = useState(true);
+    [expanded, expand] = useState(false),
+    [updated, stamp] = useState(null);
+  const viewer = useRef(null);
+  useEffect(() => {
+    if (expanded) viewer.current?.showModal();
+  }, [expanded]);
+  useEffect(() => {
+    if (!sharing) return;
+    const timeout = setTimeout(() => {
+      share(false);
+      setMine(null);
+      fail("Sharing ended after 15 minutes.");
+    }, 900000);
+    return () => clearTimeout(timeout);
+  }, [sharing]);
   useEffect(() => {
     let active = true,
       waiting = false;
@@ -647,6 +679,7 @@ function LiveVisit({ approval, driver, api, finish, busy }) {
         if (active && !document.hidden) {
           setMine(point || null);
           setPeer(data.peer);
+          stamp(new Date());
           if (sharing) fail("");
         }
       } catch (e) {
@@ -674,47 +707,75 @@ function LiveVisit({ approval, driver, api, finish, busy }) {
     };
   }, [sharing, approval, api]);
   const metres = mine && peer ? L.latLng(mine).distanceTo(peer) : null;
+
+  const live = !!(mine || peer);
+  const distance =
+    metres !== null
+      ? (metres < 1000
+          ? Math.round(metres) + " m"
+          : (metres / 1000).toFixed(1) + " km") + " apart (straight line)"
+      : peer
+        ? "Share your location to see the distance."
+        : sharing && !mine
+          ? "Finding your location..."
+          : "Waiting for the " +
+            (driver ? "mechanic" : "driver") +
+            " to share.";
+  const toggleSharing = () => {
+    fail("");
+    setMine(null);
+    share(!sharing);
+  };
+  const legend = (
+    <span className="visitLegend">
+      <b>D</b>Driver<b>M</b>Mechanic
+    </span>
+  );
   return (
-    <div className="visitBar">
-      <div className="row">
-        <strong>Visit booked</strong>
-        <button
-          className="plain"
-          aria-expanded={expanded}
-          onClick={() => expand(!expanded)}
-        >
-          {expanded ? "Hide map" : "Show map"}
-        </button>
-      </div>
-      {expanded && (mine || peer) && <VisitMap {...{ mine, peer, driver }} />}
-      <small aria-live="polite">
-        {metres !== null
-          ? (metres < 1000
-              ? Math.round(metres) + " m"
-              : (metres / 1000).toFixed(1) + " km") + " apart (straight line)"
-          : peer
-            ? "Share your location to see the distance."
-            : sharing && !mine
-              ? "Finding your location..."
-              : "Waiting for the " +
-                (driver ? "mechanic" : "driver") +
-                " to share."}
-      </small>
-      {error && (
-        <small className="error" role="alert">
-          {error}
-        </small>
-      )}
-      <div className="choices">
-        <button
-          className={sharing ? "" : "primary"}
-          onClick={() => {
-            fail("");
-            setMine(null);
-            share(!sharing);
-          }}
-        >
+    <article
+      className={"locationCard" + (mine && !peer ? " outgoingFix" : "")}
+      aria-label="Visit location"
+    >
+      {live ? (
+        <VisitMap {...{ mine, peer, driver }} />
+      ) : (
+        <header>
           <MapPin />
+          Visit booked
+        </header>
+      )}
+      <section className="fixInfo">
+        <span className="fixTitle">
+          <Radio />
+          {live ? "Live location" : "Location sharing"}
+          {live && updated && (
+            <time>
+              {updated.toLocaleTimeString([], {
+                hour: "numeric",
+                minute: "2-digit",
+              })}
+            </time>
+          )}
+        </span>
+        {live && legend}
+        <small>{distance}</small>
+        {sharing && (
+          <small>Sharing for up to 15 minutes while this chat is open.</small>
+        )}
+        {error && (
+          <small className="error" role="alert">
+            {error}
+          </small>
+        )}
+      </section>
+      {live && (
+        <button className="expandFix" onClick={() => expand(true)}>
+          <Maximize2 />
+          View live location
+        </button>
+      )}
+      <footer>
+        <button onClick={toggleSharing}>
           {sharing ? "Stop sharing" : "Share live location"}
         </button>
         <button
@@ -728,8 +789,33 @@ function LiveVisit({ approval, driver, api, finish, busy }) {
         >
           End visit
         </button>
-      </div>
-    </div>
+      </footer>
+      {expanded && (
+        <dialog
+          className="visitViewer"
+          ref={viewer}
+          aria-label="Live location"
+          onClose={() => expand(false)}
+        >
+          <section className="row">
+            <strong>Live location</strong>
+            <button
+              className="plain"
+              onClick={() => viewer.current.close()}
+              aria-label="Close location"
+            >
+              <X />
+            </button>
+          </section>
+          {live && <VisitMap large {...{ mine, peer, driver }} />}
+          {legend}
+          <p>{distance}</p>
+          <button onClick={toggleSharing}>
+            {sharing ? "Stop sharing" : "Share live location"}
+          </button>
+        </dialog>
+      )}
+    </article>
   );
 }
 
@@ -812,6 +898,23 @@ function Room({
     status = stateOf(events);
   const step = transition(events);
   const [reason, setReason] = useState("");
+  const visitAnchor = useRef(null);
+  const confirmations =
+    step?.kind === "approved"
+      ? events.filter(
+          (m) => m.kind === "visit_confirm" && m.details?.approval === step.id,
+        )
+      : [];
+  const bookedAt =
+    confirmations.length === 2 &&
+    !events.some(
+      (m) =>
+        m.id > step.id &&
+        (m.kind === "visit_end" ||
+          (m.kind === "status" && m.body === "Resolved")),
+    )
+      ? confirmations[1].id
+      : null;
   const firstRequest = driver && !events.some((m) => m.current_owner !== false);
   const attachment = useRef();
   const [photo, attach] = useState(null);
@@ -928,7 +1031,18 @@ function Room({
           <ChevronDown />
         </button>
       </div>
-      {step?.kind === "approved" && !unavailable && (
+      {bookedAt && !unavailable && (
+        <button
+          className="jumpVisit"
+          onClick={() =>
+            visitAnchor.current?.scrollIntoView({ block: "center" })
+          }
+        >
+          <MapPin />
+          Visit booked | Location
+        </button>
+      )}
+      {!bookedAt && step?.kind === "approved" && !unavailable && (
         <Booking
           key={step.id}
           {...{ events, step, user, send, busy, api, driver }}
@@ -966,7 +1080,11 @@ function Room({
           </div>
         )}
         {events.map((m) =>
-          ["status", "visit_confirm", "visit_end"].includes(m.kind) ? (
+          m.id === bookedAt && !unavailable ? (
+            <section className="visitAnchor" ref={visitAnchor} key={m.id}>
+              <Booking {...{ events, step, user, send, busy, api, driver }} />
+            </section>
+          ) : ["status", "visit_confirm", "visit_end"].includes(m.kind) ? (
             <div className="event" key={m.id}>
               {m.body} · {date(m.created)}
             </div>
@@ -1485,7 +1603,7 @@ export default function Messages({
       )}
       {receipt && (
         <div id="print-document">
-          <h2>GearUp</h2>
+          <img src="/gearup.webp" width="144" alt="GearUp" />
           <Receipt m={receipt} />
         </div>
       )}

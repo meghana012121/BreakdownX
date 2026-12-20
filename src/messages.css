@@ -108,7 +108,7 @@
   padding: 20px;
   gap: 12px;
 }
-.mail .conversation div:not(:empty) {
+.mail .conversation div:not(:empty):where(:not(.locationCard *)) {
   margin: 0;
   border-radius: 0;
   background: none;
@@ -935,4 +935,148 @@ dialog.photoViewer {
 .assistantPage .aiRoom {
   min-width: 0;
   width: 100%;
+}
+
+.room .jumpVisit {
+  border: 0;
+  border-radius: 0;
+  background: var(--banner);
+  color: var(--blue);
+  font-size: 12px;
+  min-height: 32px;
+  height: 32px;
+}
+.visitAnchor {
+  flex: none;
+  width: 100%;
+  min-width: 0;
+}
+.locationCard {
+  width: min(94%, 340px);
+  border-radius: 6px 21px 21px;
+  background: var(--surface);
+  box-shadow: 0 3px 14px #08193217;
+  border: 1px solid var(--line);
+  padding: 5px;
+  overflow: hidden;
+}
+.locationCard.outgoingFix {
+  margin-left: auto;
+  border-radius: 21px 6px 21px 21px;
+}
+.locationCard > header,
+.fixTitle,
+.visitLegend,
+.locationCard > footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.locationCard > header {
+  padding: 12px;
+  font-weight: 700;
+  background: var(--banner);
+  border-radius: 14px;
+  color: var(--blue);
+}
+.locationCard .visitMap {
+  width: 100%;
+  height: 166px;
+  border-radius: 15px;
+  background: light-dark(#dce5ec, #243448);
+}
+[data-theme="dark"] .visitMap .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.78) saturate(0.65);
+}
+.visitMap .visitPin {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 3px solid white;
+  color: white;
+  background: #215ff3;
+  font: bold 15px system-ui;
+  box-shadow:
+    0 0 0 7px #2277ff30,
+    0 2px 7px #0005;
+}
+.visitMap .mechanicPin,
+.visitLegend b:last-of-type {
+  background: #087b63;
+}
+.fixInfo {
+  padding: 12px;
+  display: grid;
+  gap: 7px;
+}
+.fixTitle {
+  font-weight: 700;
+  font-size: 14px;
+}
+.fixTitle svg {
+  color: light-dark(#087b63, #57dbac);
+}
+.fixTitle time {
+  margin-left: auto;
+  color: var(--muted);
+}
+.visitLegend {
+  font-size: 12px;
+  gap: 5px;
+}
+.visitLegend b {
+  color: white;
+  background: #215ff3;
+  border-radius: 50%;
+  font-size: 10px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+}
+.visitLegend b:last-of-type {
+  margin-left: 10px;
+}
+.fixInfo small {
+  font-size: 12px;
+  line-height: 1.45;
+}
+.locationCard .expandFix,
+.locationCard > footer button {
+  border: none;
+  background: none;
+  color: var(--blue);
+  padding: 8px;
+  font-size: 13px;
+}
+.locationCard .expandFix {
+  width: 100%;
+  font-weight: 700;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  height: 44px;
+}
+.locationCard > footer {
+  border-top: 1px solid var(--line);
+  justify-content: space-evenly;
+}
+.locationCard > footer button:last-child {
+  color: var(--muted);
+}
+.locationCard button:hover {
+  background: var(--banner);
+}
+dialog.visitViewer {
+  width: min(94vw, 740px);
+  margin: auto;
+  padding: 16px;
+  max-height: 90dvh;
+}
+.visitViewer .visitMap {
+  height: 50dvh;
+  margin: 12px 0;
+}
+.visitViewer p {
+  font-size: 14px;
+  margin: 12px 0;
 }

@@ -25,7 +25,7 @@ const starters = [
 export function AIIcon() {
   return (
     <span className="aiIcon">
-      <Sparkles aria-hidden="true" />
+      <img src="/gearup-icon.png" alt="" />
     </span>
   );
 }
