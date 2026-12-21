@@ -1603,7 +1603,7 @@ export default function Messages({
       )}
       {receipt && (
         <div id="print-document">
-          <img src="/gearup.webp" width="144" alt="GearUp" />
+          <img src="/gearup.webp?v=blue-road" width="144" alt="GearUp" />
           <Receipt m={receipt} />
         </div>
       )}

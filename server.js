@@ -1,42 +1,3 @@
-import { Socket, isIPv4 } from "node:net";
-import { lookup } from "node:dns";
-function neonStream() {
-  const socket = new Socket();
-  socket.connect = function (port, host) {
-    return Socket.prototype.connect.call(this, {
-      port,
-      host,
-      lookup(name, options, done) {
-        lookup(name, options, (error, address, family) => {
-          if (
-            !error ||
-            !["ENOTFOUND", "EAI_AGAIN"].includes(error.code) ||
-            !name.endsWith(".neon.tech")
-          )
-            return done(error, address, family);
-          fetch(
-            "https://dns.google/resolve?type=A&name=" +
-              encodeURIComponent(name),
-            { signal: AbortSignal.timeout(5000) },
-          )
-            .then((r) => r.json())
-            .then(
-              (result) => {
-                const records = (result.Answer || [])
-                  .filter((a) => a.type === 1 && isIPv4(a.data))
-                  .map((a) => ({ address: a.data, family: 4 }));
-                if (!records.length) return done(error);
-                if (options.all) return done(null, records);
-                done(null, records[0].address, 4);
-              },
-              () => done(error),
-            );
-        });
-      },
-    });
-  };
-  return socket;
-}
 import tls from "node:tls";
 import { OAuth2Client } from "google-auth-library";
 import { mailEnabled, sosRoute } from "./sos-route.js";
@@ -63,7 +24,7 @@ const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
 const google = new OAuth2Client(clientId);
 const production = process.argv.includes("--production");
 const local = process.argv.includes("--local");
-const demo = !process.env.DATABASE_URL;
+const demo = local || !process.env.DATABASE_URL;
 if (production && demo)
   throw Error("Set DATABASE_URL before production startup");
 const db = demo
@@ -75,11 +36,6 @@ const db = demo
         "sslmode=require",
         "sslmode=verify-full",
       ),
-      ...(local &&
-      process.platform === "win32" &&
-      new URL(process.env.DATABASE_URL).hostname.endsWith(".neon.tech")
-        ? { stream: neonStream }
-        : {}),
       enableChannelBinding: true,
       connectionTimeoutMillis: 15000,
     });

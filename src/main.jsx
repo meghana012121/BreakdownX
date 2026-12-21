@@ -1036,7 +1036,7 @@ function App() {
   if (!loaded)
     return (
       <main className="sessionCheck" role="status">
-        <img className="accountLogo" src="/gearup.webp" alt="GearUp" />
+        <img className="accountLogo" src="/gearup.webp?v=blue-road" alt="GearUp" />
         {error ? (
           <>
             <strong>We couldn't load GearUp.</strong>
@@ -1063,7 +1063,7 @@ function App() {
               reset();
             }}
           >
-            <img src="/gearup.webp" alt="GearUp" />
+            <img src="/gearup.webp?v=blue-road" alt="GearUp" />
           </button>
           {!user && (
             <div
@@ -1466,7 +1466,7 @@ function App() {
                 <>
                   <img
                     className="accountLogo"
-                    src="/gearup.webp"
+                    src="/gearup.webp?v=blue-road"
                     alt="GearUp"
                   />
                   {registering ? "Join GearUp" : "Welcome back"}

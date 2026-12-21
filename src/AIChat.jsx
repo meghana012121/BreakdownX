@@ -25,7 +25,7 @@ const starters = [
 export function AIIcon() {
   return (
     <span className="aiIcon">
-      <img src="/gearup-icon.png" alt="" />
+      <img src="/gearup-icon.png?v=blue-road" alt="" />
     </span>
   );
 }
